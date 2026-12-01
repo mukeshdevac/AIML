@@ -234,6 +234,7 @@ class BleTitanClient(
                     onDisconnected("BLE service discovery failed")
                     return
                 }
+                runCatching { g.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH) }
                 val svc = g.getService(SERVICE_UUID)
                 if (svc == null) {
                     onDisconnected("LOF TITAN GATT service not found")

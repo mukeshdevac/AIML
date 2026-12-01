@@ -176,7 +176,7 @@ def read_ultrasonic_cm():
         us_trig.on()
         time.sleep_us(10)
         us_trig.off()
-        dur = time_pulse_us(us_echo, 1, 20000)
+        dur = time_pulse_us(us_echo, 1, 8000)
         if dur < 0:
             return -1.0
         return round((dur * 0.0343) / 2.0, 1)
@@ -268,7 +268,11 @@ def _hook_supervisor_uart():
                         if s.startswith("{") and s.endswith("}"):
                             parsed = json.loads(s)
                             if "type" in parsed and "cmd" not in parsed:
-                                _pending_msgs.append(parsed)
+                                msg_t = parsed.get("type")
+                                if msg_t in ("servo", "drive", "estop", "hb", "led"):
+                                    handle_msg(parsed)
+                                else:
+                                    _pending_msgs.append(parsed)
                                 handled_any = True
                             elif str(parsed.get("cmd", "")).upper() == "RUN":
                                 handled_any = True
@@ -312,6 +316,7 @@ def main():
         poll.register(sys.stdin, select.POLLIN)
 
     last_telem_ms = time.ticks_ms()
+    cached_i2c_devs = []
 
     while True:
         _sup_feed_wdt()
@@ -345,12 +350,12 @@ def main():
                 except Exception:
                     uart_msg = ""
 
-            i2c_devs = []
-            if i2c is not None:
+            if i2c is not None and (seq_tx % 10 == 1):
                 try:
-                    i2c_devs = i2c.scan()
+                    cached_i2c_devs = i2c.scan()
                 except Exception:
                     pass
+            i2c_devs = cached_i2c_devs
 
             send_json({
                 "type": "telem",
@@ -371,7 +376,7 @@ def main():
             })
             seq_tx += 1
 
-        time.sleep_ms(10)
+        time.sleep_ms(2)
 
 
 if __name__ == "__main__":
