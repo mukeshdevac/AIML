@@ -1,0 +1,836 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>LOF Titan • Lunar Blockly</title>
+  <script src="blockly_compressed.js"></script>
+  <script src="blocks_compressed.js"></script>
+  <script src="javascript_compressed.js"></script>
+  <script src="python_compressed.js"></script>
+  <script src="msg/en.js"></script>
+  <script src="titan_blocks.js"></script>
+  <script src="titan_python_gen.js"></script>
+  <script src="titan_js_gen.js"></script>
+  <script src="titan_toolbox.js"></script>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #F8FAFC;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    }
+    .lunar-blockly-wrapper {
+      position: relative;
+      display: flex;
+      width: 100%;
+      height: 100%;
+      background: #F8FAFC;
+      user-select: none;
+    }
+    #iconRail {
+      width: 48px;
+      height: 100%;
+      background: #0F172A;
+      border-right: 1px solid #1E293B;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 6px 0;
+      gap: 4px;
+      overflow-y: auto;
+      overflow-x: hidden;
+      flex-shrink: 0;
+      z-index: 60;
+      scrollbar-width: none;
+    }
+    #iconRail::-webkit-scrollbar { display: none; }
+    .rail-btn {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      border: none;
+      background: transparent;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+      flex-shrink: 0;
+      cursor: pointer;
+      transition: background 0.15s ease, transform 0.1s ease;
+    }
+    .rail-btn.active {
+      background: rgba(56, 189, 248, 0.18);
+      box-shadow: inset 0 0 0 1.5px rgba(56, 189, 248, 0.55);
+    }
+    .rail-btn:active { transform: scale(0.92); }
+    #blocklyDiv {
+      flex: 1;
+      height: 100%;
+      touch-action: none;
+    }
+    .lunar-blockly-wrapper .blocklyToolbox,
+    .lunar-blockly-wrapper .blocklyToolboxDiv {
+      display: none !important;
+      width: 0 !important;
+      min-width: 0 !important;
+      padding: 0 !important;
+      border: none !important;
+    }
+    .lunar-blockly-wrapper .blocklySvg {
+      background-color: #F8FAFC !important;
+      touch-action: none;
+    }
+    .lunar-blockly-wrapper .blocklyMainWorkspace .blocklyGridPattern line,
+    .lunar-blockly-wrapper .blocklyMainWorkspace .blocklyGridPattern circle {
+      stroke: #CBD5E1 !important;
+      fill: #CBD5E1 !important;
+    }
+    .lunar-blockly-wrapper .blocklyPath {
+      filter: drop-shadow(0px 3px 6px rgba(90, 115, 160, 0.22)) !important;
+      stroke-width: 0.75px !important;
+      stroke: rgba(255, 255, 255, 0.35) !important;
+    }
+    .lunar-blockly-wrapper .blocklySelected > .blocklyPath {
+      stroke: #38BDF8 !important;
+      stroke-width: 2.5px !important;
+      filter: drop-shadow(0px 4px 12px rgba(56, 189, 248, 0.45)) !important;
+    }
+    .lunar-blockly-wrapper text.blocklyText {
+      fill: #FFFFFF;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif !important;
+      font-weight: 600 !important;
+      font-size: 13px !important;
+      text-shadow: 0 1px 1px rgba(0, 0, 0, 0.18);
+    }
+    .lunar-blockly-wrapper .blocklyToolboxDiv {
+      background-color: #FFFFFF !important;
+      border-right: 1px solid #E2E8F0 !important;
+      color: #475569 !important;
+      padding: 4px 2px !important;
+    }
+    .lunar-blockly-wrapper .blocklyTreeRow {
+      padding: 6px 6px !important;
+      margin-bottom: 2px !important;
+      border-radius: 6px !important;
+    }
+    .lunar-blockly-wrapper .blocklyTreeLabel {
+      color: #475569 !important;
+      font-weight: 600 !important;
+      font-size: 11px !important;
+    }
+    .lunar-blockly-wrapper .blocklyTreeRow.blocklyTreeSelected .blocklyTreeLabel {
+      color: #0284C7 !important;
+    }
+    .lunar-blockly-wrapper .blocklyFlyoutBackground {
+      fill: #FFFFFF !important;
+      fill-opacity: 0.96 !important;
+    }
+  </style>
+</head>
+<body>
+  <div class="lunar-blockly-wrapper">
+    <div id="iconRail"></div>
+    <div id="blocklyDiv"></div>
+  </div>
+  <script>
+    const LunarTheme = Blockly.Theme.defineTheme('lunar_light', {
+      base: Blockly.Themes.Classic,
+      blockStyles: {
+        project_blocks: { colourPrimary: '#7e97cc', colourSecondary: '#6e87bc', colourTertiary: '#5c74a6', hat: 'cap' },
+        sketch_blocks: { colourPrimary: '#7e97cc', colourSecondary: '#6e87bc', colourTertiary: '#5c74a6' },
+        loop_blocks: { colourPrimary: '#7dbb73', colourSecondary: '#6ca962', colourTertiary: '#59944f' },
+        text_blocks: { colourPrimary: '#62b8b3', colourSecondary: '#51a6a1', colourTertiary: '#3e8f8a' },
+        timing_blocks: { colourPrimary: '#7889c3', colourSecondary: '#6879b1', colourTertiary: '#54659b' },
+        logic_blocks: { colourPrimary: '#6e8baa', colourSecondary: '#5d7997', colourTertiary: '#4a647f' },
+        math_blocks: { colourPrimary: '#9585c7', colourSecondary: '#8373b4', colourTertiary: '#6f5fa0' },
+        motor_blocks: { colourPrimary: '#a764d8', colourSecondary: '#9451c4', colourTertiary: '#7d3ca8' },
+        iot_blocks: { colourPrimary: '#38bdf8', colourSecondary: '#0284c7', colourTertiary: '#0369a1' },
+        display_blocks: { colourPrimary: '#8b5cf6', colourSecondary: '#7c3aed', colourTertiary: '#6d28d9' },
+        variable_blocks: { colourPrimary: '#f472b6', colourSecondary: '#db2777', colourTertiary: '#9d174d' },
+        procedure_blocks: { colourPrimary: '#a855f7', colourSecondary: '#9333ea', colourTertiary: '#6b21a8' },
+        machine_blocks: { colourPrimary: '#6366f1', colourSecondary: '#4f46e5', colourTertiary: '#3730a3' },
+        file_blocks: { colourPrimary: '#60a5fa', colourSecondary: '#3b82f6', colourTertiary: '#1d4ed8' },
+        audio_blocks: { colourPrimary: '#f59e0b', colourSecondary: '#d97706', colourTertiary: '#b45309' }
+      },
+      categoryStyles: {
+        titan_category: { colour: '#38bdf8' },
+        audio_category: { colour: '#f59e0b' },
+        motors_category: { colour: '#a855f7' },
+        iot_category: { colour: '#0ea5e9' },
+        display_category: { colour: '#8b5cf6' },
+        logic_category: { colour: '#64748b' },
+        loops_category: { colour: '#22c55e' },
+        math_category: { colour: '#8b5cf6' },
+        text_category: { colour: '#14b8a6' },
+        lists_category: { colour: '#8b5cf6' },
+        variables_category: { colour: '#ec4899' },
+        functions_category: { colour: '#8b5cf6' },
+        timing_category: { colour: '#0284c7' },
+        machine_category: { colour: '#6366f1' },
+        files_category: { colour: '#3b82f6' },
+        network_category: { colour: '#2563eb' }
+      },
+      componentStyles: {
+        workspaceBackgroundColour: '#F8FAFC',
+        toolboxBackgroundColour: '#FFFFFF',
+        toolboxForegroundColour: '#475569',
+        flyoutBackgroundColour: '#FFFFFF',
+        flyoutOpacity: 0.96,
+        scrollbarColour: '#CBD5E1',
+        scrollbarOpacity: 0.7,
+        insertionMarkerColour: '#38BDF8',
+        insertionMarkerOpacity: 0.6,
+        cursorColour: '#38BDF8'
+      },
+      fontStyle: {
+        family: '"Inter", "Segoe UI", system-ui, -apple-system, sans-serif',
+        weight: '600',
+        size: 13
+      }
+    });
+
+    Blockly.defineBlocksWithJsonArray([
+      {
+        type: 'ai_hand_gesture',
+        message0: 'Hand / Finger == %1',
+        args0: [{
+          type: 'field_dropdown',
+          name: 'GESTURE',
+          options: [
+            ['Fist (0)', 'Fist'],
+            ['1 Finger', '1 Finger'],
+            ['2 Fingers', '2 Fingers'],
+            ['3 Fingers', '3 Fingers'],
+            ['4 Fingers', '4 Fingers'],
+            ['5 Fingers', '5 Fingers']
+          ]
+        }],
+        output: 'Boolean',
+        style: 'display_blocks'
+      },
+      {
+        type: 'ai_face_feature',
+        message0: 'Face AI == %1',
+        args0: [{
+          type: 'field_dropdown',
+          name: 'FEATURE',
+          options: [
+            ['Face Detected', 'FACE_DETECTED'],
+            ['Smiling', 'Smiling'],
+            ['Eyes Closed', 'Eyes Closed'],
+            ['Eyes Open', 'EYES_OPEN'],
+            ['Head Left', 'Head Left'],
+            ['Head Right', 'Head Right'],
+            ['Neutral', 'Neutral']
+          ]
+        }],
+        output: 'Boolean',
+        style: 'display_blocks'
+      },
+      {
+        type: 'ai_eye_detect',
+        message0: 'Eye Detect == %1',
+        args0: [{
+          type: 'field_dropdown',
+          name: 'EYE_STATE',
+          options: [
+            ['Eyes Open', 'EYES_OPEN'],
+            ['Eyes Closed', 'Eyes Closed']
+          ]
+        }],
+        output: 'Boolean',
+        style: 'display_blocks'
+      },
+      {
+        type: 'ai_face_recognized',
+        message0: 'Trained Face (%1)',
+        args0: [{ type: 'field_input', name: 'NAME', text: 'ANY' }],
+        output: 'Boolean',
+        style: 'display_blocks'
+      },
+      {
+        type: 'ai_object_detected',
+        message0: 'YOLO26 Object == %1',
+        args0: [{
+          type: 'field_dropdown',
+          name: 'OBJ',
+          options: [
+            ['Person', 'person'],
+            ['Bottle', 'bottle'],
+            ['Cup / Mug', 'cup'],
+            ['Mobile Phone', 'cell phone'],
+            ['Laptop', 'laptop'],
+            ['Chair', 'chair'],
+            ['Book', 'book'],
+            ['Backpack', 'backpack'],
+            ['Plant', 'potted plant'],
+            ['Dog', 'dog'],
+            ['Cat', 'cat'],
+            ['Car', 'car'],
+            ['TV / Monitor', 'tv'],
+            ['Keyboard', 'keyboard'],
+            ['Mouse', 'mouse']
+          ]
+        }],
+        output: 'Boolean',
+        style: 'display_blocks'
+      },
+      {
+        type: 'ai_object_custom',
+        message0: 'Object Detected contains %1',
+        args0: [{ type: 'field_input', name: 'LABEL', text: 'bottle' }],
+        output: 'Boolean',
+        style: 'display_blocks'
+      },
+      {
+        type: 'ai_cloud_result_contains',
+        message0: 'Cloud API Result contains %1',
+        args0: [{ type: 'field_input', name: 'TEXT', text: 'cup' }],
+        output: 'Boolean',
+        style: 'display_blocks'
+      },
+      {
+        type: 'titan_ask_cloud_ai',
+        message0: 'Ask Cloud AI API (Keyframe)',
+        previousStatement: null,
+        nextStatement: null,
+        style: 'display_blocks'
+      },
+      {
+        type: 'ai_voice_command',
+        message0: 'Voice Command contains %1',
+        args0: [{ type: 'field_input', name: 'PHRASE', text: 'forward' }],
+        output: 'Boolean',
+        style: 'audio_blocks'
+      },
+      {
+        type: 'sensor_ultrasonic_lt',
+        message0: 'Ultrasonic s3 < %1 cm',
+        args0: [{ type: 'field_number', name: 'CM', value: 25, min: 2, max: 300 }],
+        output: 'Boolean',
+        style: 'iot_blocks'
+      },
+      {
+        type: 'sensor_phone_tilt',
+        message0: 'Phone Tilted %1',
+        args0: [{
+          type: 'field_dropdown',
+          name: 'DIR',
+          options: [['Left', 'LEFT'], ['Right', 'RIGHT'], ['Forward', 'FWD'], ['Back', 'BACK']]
+        }],
+        output: 'Boolean',
+        style: 'iot_blocks'
+      },
+      {
+        type: 'sensor_digital',
+        message0: 'Rover Sensor %1 == 1',
+        args0: [{
+          type: 'field_dropdown',
+          name: 'PIN',
+          options: [['s1 (GPIO2)', 's1'], ['s2 (GPIO1)', 's2']]
+        }],
+        output: 'Boolean',
+        style: 'iot_blocks'
+      },
+      {
+        type: 'titan_motors',
+        message0: 'Motors %1 speed %2 %',
+        args0: [
+          {
+            type: 'field_dropdown',
+            name: 'DIR',
+            options: [['Forward', 'FWD'], ['Backward', 'REV'], ['Spin Left', 'LEFT'], ['Spin Right', 'RIGHT'], ['Stop', 'STOP']]
+          },
+          { type: 'field_number', name: 'SPEED', value: 60, min: 0, max: 100 }
+        ],
+        previousStatement: null,
+        nextStatement: null,
+        style: 'motor_blocks'
+      },
+      {
+        type: 'titan_servo',
+        message0: 'Servo %1 angle %2 °',
+        args0: [
+          {
+            type: 'field_dropdown',
+            name: 'AXIS',
+            options: [['Pan (S3)', 'PAN'], ['Tilt (S5)', 'TILT'], ['Aux (S4)', 'AUX']]
+          },
+          { type: 'field_number', name: 'ANGLE', value: 30, min: -90, max: 90 }
+        ],
+        previousStatement: null,
+        nextStatement: null,
+        style: 'motor_blocks'
+      },
+      {
+        type: 'titan_buzzer',
+        message0: 'Play Buzzer %1 Hz for %2 ms',
+        args0: [
+          { type: 'field_number', name: 'FREQ', value: 1046, min: 100, max: 5000 },
+          { type: 'field_number', name: 'MS', value: 200, min: 20, max: 3000 }
+        ],
+        previousStatement: null,
+        nextStatement: null,
+        style: 'audio_blocks'
+      },
+      {
+        type: 'titan_led',
+        message0: 'Set RGB LED %1',
+        args0: [{
+          type: 'field_dropdown',
+          name: 'COLOR',
+          options: [['Cyan', 'CYAN'], ['Green', 'GREEN'], ['Red', 'RED'], ['Purple', 'PURPLE'], ['Gold', 'GOLD'], ['Off', 'OFF']]
+        }],
+        previousStatement: null,
+        nextStatement: null,
+        style: 'iot_blocks'
+      },
+      {
+        type: 'titan_ai_wait_ms',
+        message0: 'Wait %1 ms',
+        args0: [{ type: 'field_number', name: 'MS', value: 200, min: 20, max: 5000 }],
+        previousStatement: null,
+        nextStatement: null,
+        style: 'timing_blocks'
+      }
+    ]);
+
+    // Register full LOF TITAN hardware blocks, Python & Mobile-JS generators
+    if (window.registerTitanCustomBlocks) window.registerTitanCustomBlocks();
+    if (window.registerTitanPythonGenerators) window.registerTitanPythonGenerators();
+    if (window.registerTitanJsGenerators) window.registerTitanJsGenerators();
+
+    const jsGen = javascript.javascriptGenerator;
+    jsGen.forBlock['ai_hand_gesture'] = function(block) {
+      const g = block.getFieldValue('GESTURE');
+      return [`(__liveState().gesture.indexOf(${JSON.stringify(g)}) !== -1)`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['ai_face_feature'] = function(block) {
+      const f = block.getFieldValue('FEATURE');
+      if (f === 'FACE_DETECTED') return [`(__liveState().faceCount > 0)`, javascript.Order.ATOMIC];
+      if (f === 'EYES_OPEN') return [`(__liveState().faceCount > 0 && __liveState().faceFeature.indexOf('Eyes Closed') === -1)`, javascript.Order.ATOMIC];
+      return [`(__liveState().faceFeature.indexOf(${JSON.stringify(f)}) !== -1)`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['ai_eye_detect'] = function(block) {
+      const s = block.getFieldValue('EYE_STATE');
+      if (s === 'EYES_OPEN') return [`(__liveState().faceCount > 0 && __liveState().faceFeature.indexOf('Eyes Closed') === -1)`, javascript.Order.ATOMIC];
+      return [`(__liveState().faceFeature.indexOf('Eyes Closed') !== -1)`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['ai_face_recognized'] = function(block) {
+      const n = (block.getFieldValue('NAME') || 'ANY').trim();
+      if (n.toUpperCase() === 'ANY' || n === '') {
+        return [`(__liveState().person.length > 0)`, javascript.Order.ATOMIC];
+      }
+      return [`(__liveState().person.toLowerCase() === ${JSON.stringify(n.toLowerCase())})`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['ai_object_detected'] = function(block) {
+      const o = (block.getFieldValue('OBJ') || '').toLowerCase();
+      return [`((__liveState().objects || '').indexOf(${JSON.stringify(o)}) !== -1)`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['ai_object_custom'] = function(block) {
+      const o = (block.getFieldValue('LABEL') || '').trim().toLowerCase();
+      return [`((__liveState().objects || '').indexOf(${JSON.stringify(o)}) !== -1)`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['ai_cloud_result_contains'] = function(block) {
+      const t = (block.getFieldValue('TEXT') || '').trim().toLowerCase();
+      return [`((__liveState().cloudResult || '').indexOf(${JSON.stringify(t)}) !== -1)`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['titan_ask_cloud_ai'] = function() {
+      return `TitanAndroid.askCloudAi();\n`;
+    };
+    jsGen.forBlock['ai_voice_command'] = function(block) {
+      const p = (block.getFieldValue('PHRASE') || '').toLowerCase();
+      return [`(__liveState().voice.indexOf(${JSON.stringify(p)}) !== -1)`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['sensor_ultrasonic_lt'] = function(block) {
+      const cm = Number(block.getFieldValue('CM'));
+      return [`(__liveState().s3Cm > 0 && __liveState().s3Cm < ${cm})`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['sensor_phone_tilt'] = function(block) {
+      const d = block.getFieldValue('DIR');
+      if (d === 'LEFT') return [`(__liveState().rollDeg < -18)`, javascript.Order.ATOMIC];
+      if (d === 'RIGHT') return [`(__liveState().rollDeg > 18)`, javascript.Order.ATOMIC];
+      if (d === 'FWD') return [`(__liveState().pitchDeg < -18)`, javascript.Order.ATOMIC];
+      return [`(__liveState().pitchDeg > 18)`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['sensor_digital'] = function(block) {
+      const p = block.getFieldValue('PIN');
+      return [`(__liveState().${p} !== 0)`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['titan_motors'] = function(block) {
+      const dir = block.getFieldValue('DIR');
+      const spd = Number(block.getFieldValue('SPEED'));
+      return `TitanAndroid.setMotors(${JSON.stringify(dir)}, ${spd});\n`;
+    };
+    jsGen.forBlock['titan_servo'] = function(block) {
+      const axis = block.getFieldValue('AXIS');
+      const angle = Number(block.getFieldValue('ANGLE'));
+      return `TitanAndroid.setServo(${JSON.stringify(axis)}, ${angle});\n`;
+    };
+    jsGen.forBlock['titan_buzzer'] = function(block) {
+      const freq = Number(block.getFieldValue('FREQ'));
+      const ms = Number(block.getFieldValue('MS'));
+      return `TitanAndroid.playBuzzer(${freq}, ${ms});\n`;
+    };
+    jsGen.forBlock['titan_led'] = function(block) {
+      const col = block.getFieldValue('COLOR');
+      return `TitanAndroid.setLed(${JSON.stringify(col)});\n`;
+    };
+    jsGen.forBlock['titan_ai_wait_ms'] = function(block) {
+      const ms = Number(block.getFieldValue('MS'));
+      return `await __sleep(${ms});\n`;
+    };
+    jsGen.forBlock['titan_wait'] = function(block) {
+      const msField = block.getFieldValue('MS');
+      if (msField !== null && msField !== undefined) {
+        return `await __sleep(${Number(msField)});\n`;
+      }
+      const val = Number(block.getFieldValue('TIME') || 1);
+      const unit = block.getFieldValue('UNIT') || 'SECONDS';
+      const ms = unit === 'SECONDS' ? val * 1000 : (unit === 'MICROS' ? Math.max(1, val / 1000) : val);
+      return `await __sleep(${ms});\n`;
+    };
+
+    const aiCategories = [
+      {
+        kind: 'category',
+        name: 'YOLO26 Object',
+        categorystyle: 'display_category',
+        contents: [
+          { kind: 'block', type: 'ai_object_detected' },
+          { kind: 'block', type: 'ai_object_custom' },
+          { kind: 'block', type: 'titan_motors' },
+          { kind: 'block', type: 'titan_servo' },
+          { kind: 'block', type: 'titan_led' },
+          { kind: 'block', type: 'titan_ai_wait_ms' }
+        ]
+      },
+      {
+        kind: 'category',
+        name: 'Finger & Hand AI',
+        categorystyle: 'display_category',
+        contents: [
+          { kind: 'block', type: 'ai_hand_gesture' },
+          { kind: 'block', type: 'titan_motors' },
+          { kind: 'block', type: 'titan_servo' },
+          { kind: 'block', type: 'titan_led' },
+          { kind: 'block', type: 'titan_ai_wait_ms' }
+        ]
+      },
+      {
+        kind: 'category',
+        name: 'Face & Eye AI',
+        categorystyle: 'display_category',
+        contents: [
+          { kind: 'block', type: 'ai_face_feature' },
+          { kind: 'block', type: 'ai_eye_detect' },
+          { kind: 'block', type: 'titan_servo' },
+          { kind: 'block', type: 'titan_led' },
+          { kind: 'block', type: 'titan_buzzer' },
+          { kind: 'block', type: 'titan_ai_wait_ms' }
+        ]
+      },
+      {
+        kind: 'category',
+        name: 'Trained Face AI',
+        categorystyle: 'display_category',
+        contents: [
+          { kind: 'block', type: 'ai_face_recognized' },
+          { kind: 'block', type: 'titan_led' },
+          { kind: 'block', type: 'titan_buzzer' },
+          { kind: 'block', type: 'titan_servo' },
+          { kind: 'block', type: 'titan_ai_wait_ms' }
+        ]
+      },
+      {
+        kind: 'category',
+        name: 'Cloud AI',
+        categorystyle: 'display_category',
+        contents: [
+          { kind: 'block', type: 'titan_ask_cloud_ai' },
+          { kind: 'block', type: 'ai_cloud_result_contains' }
+        ]
+      },
+      {
+        kind: 'category',
+        name: 'Moonshine Voice',
+        categorystyle: 'audio_category',
+        contents: [
+          { kind: 'block', type: 'ai_voice_command' },
+          { kind: 'block', type: 'titan_buzzer' },
+          { kind: 'block', type: 'sensor_phone_tilt' }
+        ]
+      }
+    ];
+
+    const toolbox = (window.TITAN_TOOLBOX && Array.isArray(window.TITAN_TOOLBOX.contents))
+      ? {
+          kind: 'categoryToolbox',
+          contents: [
+            ...window.TITAN_TOOLBOX.contents,
+            ...aiCategories
+          ]
+        }
+      : { kind: 'categoryToolbox', contents: aiCategories };
+
+    const workspace = Blockly.inject('blocklyDiv', {
+      toolbox: toolbox,
+      renderer: 'zelos',
+      theme: LunarTheme,
+      media: 'media/',
+      grid: { spacing: 20, length: 3, colour: '#CBD5E1', snap: true },
+      move: { scrollbars: true, drag: true, wheel: true },
+      zoom: { controls: true, wheel: true, startScale: 0.72, maxScale: 1.4, minScale: 0.45 },
+      trashcan: true
+    });
+    window.addEventListener('resize', () => Blockly.svgResize(workspace));
+    setTimeout(() => Blockly.svgResize(workspace), 120);
+
+    // Build compact icon-only category rail to save mobile screen space
+    (function buildIconRail() {
+      const rail = document.getElementById('iconRail');
+      if (!rail) return;
+      const icons = {
+        'LOF TITAN': ['<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>', '#38BDF8'],
+        'Sensors': ['<path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9z"/><circle cx="19" cy="19" r="2"/>', '#06B6D4'],
+        'Motors': ['<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>', '#A855F7'],
+        'IOT': ['<path d="M5 12.55a11 11 0 0 1 14.08 0M8.53 16.11a6 6 0 0 1 6.95 0M12 20h.01M1.42 9a16 16 0 0 1 21.16 0"/>', '#0EA5E9'],
+        'Display': ['<rect x="2" y="7" width="20" height="14" rx="2"/><polyline points="17 2 12 7 7 2"/>', '#8B5CF6'],
+        'Audio': ['<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14"/>', '#F59E0B'],
+        'Logic': ['<line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/>', '#94A3B8'],
+        'Loops': ['<polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/>', '#22C55E'],
+        'Math': ['<path d="M18 5H7l6 7-6 7h11"/>', '#8B5CF6'],
+        'Text': ['<polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/>', '#14B8A6'],
+        'Lists': ['<line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/>', '#8B5CF6'],
+        'Variables': ['<circle cx="12" cy="12" r="9"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/>', '#EC4899'],
+        'Functions': ['<path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9z"/>', '#A855F7'],
+        'Timing': ['<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/>', '#0284C7'],
+        'Machine': ['<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>', '#6366F1'],
+        'Files': ['<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>', '#3B82F6'],
+        'Network': ['<circle cx="12" cy="12" r="9"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>', '#2563EB'],
+        'YOLO26 Object': ['<path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><rect x="8" y="8" width="8" height="8" rx="1"/>', '#38BDF8'],
+        'Finger & Hand AI': ['<path d="M18 11V6a2 2 0 0 0-4 0v4M14 10V4a2 2 0 0 0-4 0v6M10 10.5V6a2 2 0 0 0-4 0v8l-1.3-1.3a2 2 0 0 0-2.8 2.8l4.5 4.5a4 4 0 0 0 2.8 1.2H15a4 4 0 0 0 4-4v-6a2 2 0 0 0-1-1z"/>', '#F59E0B'],
+        'Face & Eye AI': ['<path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"/><circle cx="12" cy="12" r="3"/>', '#A855F7'],
+        'Trained Face AI': ['<circle cx="12" cy="8" r="4"/><path d="M5 20c0-3.5 3.1-6 7-6s7 2.5 7 6"/>', '#EC4899'],
+        'Cloud AI': ['<path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/>', '#0EA5E9'],
+        'Moonshine Voice': ['<rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5M8 22h8"/>', '#22C55E']
+      };
+
+      const tb = workspace.getToolbox();
+      if (!tb) return;
+      if (tb.HtmlDiv) {
+        tb.HtmlDiv.style.display = 'none';
+        tb.HtmlDiv.style.width = '0px';
+      }
+      if (typeof tb.getWidth === 'function') {
+        tb.width_ = 0;
+      }
+      Blockly.svgResize(workspace);
+      const items = tb.getToolboxItems();
+      let selectedName = null;
+
+      function syncActive() {
+        rail.querySelectorAll('.rail-btn').forEach(b => {
+          b.classList.toggle('active', b.dataset.name === selectedName);
+        });
+      }
+
+      items.forEach(item => {
+        if (typeof item.getName !== 'function') return;
+        const name = item.getName();
+        const [path, color] = icons[name] || ['<circle cx="12" cy="12" r="6"/>', '#94A3B8'];
+        const btn = document.createElement('button');
+        btn.className = 'rail-btn';
+        btn.dataset.name = name;
+        btn.title = name;
+        btn.innerHTML = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${path}</svg>`;
+        btn.addEventListener('click', () => {
+          if (selectedName === name) {
+            tb.clearSelection();
+            selectedName = null;
+          } else {
+            tb.setSelectedItem(item);
+            selectedName = name;
+          }
+          syncActive();
+        });
+        rail.appendChild(btn);
+      });
+
+      workspace.addChangeListener(e => {
+        if (e.type === Blockly.Events.TOOLBOX_ITEM_SELECT && !e.newItem) {
+          selectedName = null;
+          syncActive();
+        }
+      });
+    })();
+
+    const defaultXml = `<xml xmlns="https://developers.google.com/blockly/xml">
+      <block type="controls_whileUntil" x="24" y="24">
+        <field name="MODE">WHILE</field>
+        <value name="BOOL"><block type="logic_boolean"><field name="BOOL">TRUE</field></block></value>
+        <statement name="DO">
+          <block type="controls_if">
+            <value name="IF0"><block type="ai_hand_gesture"><field name="GESTURE">2 Fingers</field></block></value>
+            <statement name="DO0">
+              <block type="titan_led"><field name="COLOR">GREEN</field>
+                <next><block type="titan_buzzer"><field name="FREQ">1046</field><field name="MS">180</field>
+                  <next><block type="titan_servo"><field name="AXIS">PAN</field><field name="ANGLE">35</field>
+                    <next><block type="titan_motors"><field name="DIR">FWD</field><field name="SPEED">60</field></block></next>
+                  </block></next>
+                </block></next>
+              </block>
+            </statement>
+            <next><block type="titan_ai_wait_ms"><field name="MS">150</field></block></next>
+          </block>
+        </statement>
+      </block>
+    </xml>`;
+    Blockly.Xml.domToWorkspace(Blockly.utils.xml.textToDom(defaultXml), workspace);
+
+    let __running = false;
+    let __ledState = { r: false, g: false };
+    let __motorState = { m1: 0, m2: 0, m3: 0, m4: 0 };
+
+    function __liveState() {
+      try {
+        return JSON.parse(TitanAndroid.getLiveStateJson());
+      } catch (e) {
+        return { gesture: '', faceFeature: '', person: '', voice: '', s3Cm: -1, s1: 0, s2: 0, i2cDevs: [], rollDeg: 0, pitchDeg: 0 };
+      }
+    }
+
+    function __setOnboardLed(led, state) {
+      const update = (cur) => state === 'ON' ? true : (state === 'OFF' ? false : !cur);
+      if (led === '47') __ledState.r = update(__ledState.r);
+      else if (led === '48') __ledState.g = update(__ledState.g);
+      else {
+        __ledState.r = update(__ledState.r);
+        __ledState.g = update(__ledState.g);
+      }
+      const on = __ledState.r || __ledState.g;
+      TitanAndroid.setLedRgb(__ledState.r ? 255 : 0, __ledState.g ? 255 : 0, 0, on);
+    }
+
+    function __setSingleMotor(motor, speed) {
+      const s = Math.max(-100, Math.min(100, Math.round(speed)));
+      if (motor === 'M1') __motorState.m1 = s;
+      else if (motor === 'M2') __motorState.m2 = s;
+      else if (motor === 'M3' || motor === 'M6') __motorState.m3 = s;
+      else if (motor === 'M4' || motor === 'M5') __motorState.m4 = s;
+      TitanAndroid.setMotorChannels(__motorState.m1, __motorState.m2, __motorState.m3, __motorState.m4);
+    }
+
+    function __stopAllMotors() {
+      __motorState = { m1: 0, m2: 0, m3: 0, m4: 0 };
+      TitanAndroid.setMotors('STOP', 0);
+    }
+
+    async function __sweepServo(axis, startA, endA, delayMs) {
+      const step = startA <= endA ? 5 : -5;
+      for (let a = startA; step > 0 ? a <= endA : a >= endA; a += step) {
+        TitanAndroid.setServo(axis, a - 90);
+        await __sleep(Math.max(15, delayMs));
+      }
+    }
+
+    function __evalTitan(expr) {
+      try {
+        return TitanAndroid.evalTitan(expr) || '';
+      } catch (e) {
+        return '';
+      }
+    }
+
+    function __sleep(ms) {
+      return new Promise((resolve, reject) => {
+        if (!__running) return reject('STOPPED');
+        setTimeout(() => {
+          if (!__running) reject('STOPPED');
+          else resolve();
+        }, Math.max(20, ms));
+      });
+    }
+
+    function __detectCameraAiCaps() {
+      const caps = new Set();
+      const all = workspace.getAllBlocks(false);
+      for (const b of all) {
+        if (!b || !b.type) continue;
+        if (b.type === 'ai_hand_gesture') caps.add('GESTURE_RECOGNITION');
+        if (b.type === 'ai_object_detected' || b.type === 'ai_object_custom') caps.add('OBJECT_DETECTION');
+        if (b.type === 'ai_face_feature' || b.type === 'ai_eye_detect') {
+          caps.add('FACE_TRACKING');
+          caps.add('FACE_FEATURES');
+        }
+        if (b.type === 'ai_face_recognized') {
+          caps.add('FACE_TRACKING');
+          caps.add('FACE_RECOGNITION');
+        }
+      }
+      return Array.from(caps);
+    }
+
+    window.runWorkspaceProgram = async function() {
+      __running = true;
+      jsGen.init(workspace);
+      const topBlocks = workspace.getTopBlocks(true);
+      const startBlock = topBlocks.find(b => b.type === 'titan_start');
+      let code = startBlock ? jsGen.blockToCode(startBlock) : jsGen.workspaceToCode(workspace);
+      code = code.replace(/while\s*\(([^)]+)\)\s*\{/g, 'while ($1) { await __sleep(30);');
+      const camCaps = __detectCameraAiCaps();
+      if (camCaps.length > 0 && TitanAndroid.prepareCameraAi) {
+        TitanAndroid.prepareCameraAi(camCaps.join(','));
+      }
+      try {
+        TitanAndroid.onStatus('Running on Mobile -> Titan...');
+        const fn = new Function('return (async function() {\n' + code + '\n})()');
+        await fn();
+        if (__running) TitanAndroid.onStatus('Finished');
+      } catch (e) {
+        if (e !== 'STOPPED') TitanAndroid.onStatus('Error: ' + e);
+      } finally {
+        __running = false;
+        __stopAllMotors();
+      }
+    };
+
+    window.stopWorkspaceProgram = function() {
+      __running = false;
+      __stopAllMotors();
+      if (TitanAndroid.closeCameraAi) {
+        TitanAndroid.closeCameraAi();
+      }
+      TitanAndroid.onStatus('Stopped');
+    };
+
+    window.exportWorkspaceJson = function() {
+      return JSON.stringify(Blockly.serialization.workspaces.save(workspace));
+    };
+
+    window.loadWorkspaceJson = function(jsonStr) {
+      try {
+        Blockly.serialization.workspaces.load(JSON.parse(jsonStr), workspace);
+      } catch (e) {}
+    };
+
+    window.loadPresetById = function(presetId) {
+      const presets = {
+        'premade_2finger_bot': defaultXml,
+        'premade_smile_guard': `<xml xmlns="https://developers.google.com/blockly/xml"><block type="controls_whileUntil" x="24" y="24"><field name="MODE">WHILE</field><value name="BOOL"><block type="logic_boolean"><field name="BOOL">TRUE</field></block></value><statement name="DO"><block type="controls_if"><value name="IF0"><block type="ai_face_feature"><field name="FEATURE">Smiling</field></block></value><statement name="DO0"><block type="titan_led"><field name="COLOR">CYAN</field><next><block type="titan_buzzer"><field name="FREQ">1318</field><field name="MS">150</field><next><block type="titan_servo"><field name="AXIS">TILT</field><field name="ANGLE">20</field></block></next></block></next></block></statement><next><block type="titan_ai_wait_ms"><field name="MS">150</field></block></next></block></statement></block></xml>`,
+        'premade_voice_rover': `<xml xmlns="https://developers.google.com/blockly/xml"><block type="controls_whileUntil" x="24" y="24"><field name="MODE">WHILE</field><value name="BOOL"><block type="logic_boolean"><field name="BOOL">TRUE</field></block></value><statement name="DO"><block type="controls_if"><value name="IF0"><block type="ai_voice_command"><field name="PHRASE">forward</field></block></value><statement name="DO0"><block type="titan_motors"><field name="DIR">FWD</field><field name="SPEED">60</field><next><block type="titan_led"><field name="COLOR">GREEN</field></block></next></block></statement><next><block type="controls_if"><value name="IF0"><block type="ai_voice_command"><field name="PHRASE">stop</field></block></value><statement name="DO0"><block type="titan_motors"><field name="DIR">STOP</field><field name="SPEED">0</field><next><block type="titan_led"><field name="COLOR">RED</field></block></next></block></statement><next><block type="titan_ai_wait_ms"><field name="MS">150</field></block></next></block></next></block></statement></block></xml>`,
+        'premade_teachable_greeter': `<xml xmlns="https://developers.google.com/blockly/xml"><block type="controls_whileUntil" x="24" y="24"><field name="MODE">WHILE</field><value name="BOOL"><block type="logic_boolean"><field name="BOOL">TRUE</field></block></value><statement name="DO"><block type="controls_if"><value name="IF0"><block type="ai_face_recognized"><field name="NAME">ANY</field></block></value><statement name="DO0"><block type="titan_led"><field name="COLOR">GOLD</field><next><block type="titan_buzzer"><field name="FREQ">1568</field><field name="MS">180</field><next><block type="titan_servo"><field name="AXIS">PAN</field><field name="ANGLE">25</field></block></next></block></next></block></statement><next><block type="titan_ai_wait_ms"><field name="MS">200</field></block></next></block></statement></block></xml>`,
+        'premade_object_finder': `<xml xmlns="https://developers.google.com/blockly/xml"><block type="controls_whileUntil" x="24" y="24"><field name="MODE">WHILE</field><value name="BOOL"><block type="logic_boolean"><field name="BOOL">TRUE</field></block></value><statement name="DO"><block type="controls_if"><value name="IF0"><block type="ai_object_detected"><field name="OBJ">bottle</field></block></value><statement name="DO0"><block type="titan_led"><field name="COLOR">CYAN</field><next><block type="titan_buzzer"><field name="FREQ">1174</field><field name="MS">180</field><next><block type="titan_servo"><field name="AXIS">PAN</field><field name="ANGLE">30</field></block></next></block></next></block></statement><next><block type="titan_ai_wait_ms"><field name="MS">150</field></block></next></block></statement></block></xml>`,
+        'premade_tilt_imu': `<xml xmlns="https://developers.google.com/blockly/xml"><block type="controls_whileUntil" x="24" y="24"><field name="MODE">WHILE</field><value name="BOOL"><block type="logic_boolean"><field name="BOOL">TRUE</field></block></value><statement name="DO"><block type="controls_if"><value name="IF0"><block type="sensor_phone_tilt"><field name="DIR">LEFT</field></block></value><statement name="DO0"><block type="titan_motors"><field name="DIR">LEFT</field><field name="SPEED">45</field><next><block type="titan_servo"><field name="AXIS">PAN</field><field name="ANGLE">-35</field></block></next></block></statement><next><block type="controls_if"><value name="IF0"><block type="sensor_phone_tilt"><field name="DIR">RIGHT</field></block></value><statement name="DO0"><block type="titan_motors"><field name="DIR">RIGHT</field><field name="SPEED">45</field><next><block type="titan_servo"><field name="AXIS">PAN</field><field name="ANGLE">35</field></block></next></block></statement><next><block type="titan_ai_wait_ms"><field name="MS">150</field></block></next></block></next></block></statement></block></xml>`
+      };
+      const xml = presets[presetId] || defaultXml;
+      workspace.clear();
+      Blockly.Xml.domToWorkspace(Blockly.utils.xml.textToDom(xml), workspace);
+    };
+  </script>
+</body>
+</html>
