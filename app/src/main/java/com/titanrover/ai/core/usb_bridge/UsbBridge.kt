@@ -24,6 +24,12 @@ data class WatchdogStatus(
     val tripReason: String? = null
 )
 
+data class BleScannedDevice(
+    val name: String,
+    val address: String,
+    val rssi: Int
+)
+
 interface UsbBridge {
     val connectionState: StateFlow<UsbConnectionState>
     val statusMessage: StateFlow<String>
@@ -33,6 +39,8 @@ interface UsbBridge {
     val replOutput: SharedFlow<ReplOutput>
     val rawRxLines: SharedFlow<String>
     val servoClampedWarning: StateFlow<Boolean>
+    val bleDevices: StateFlow<List<BleScannedDevice>>
+    val isBleScanning: StateFlow<Boolean>
 
     var servoLimits: ServoLimits
 
@@ -40,6 +48,9 @@ interface UsbBridge {
     fun stop()
     fun connectUsb()
     fun disconnectUsb()
+    fun startBleScan()
+    fun stopBleScan()
+    fun connectBleDevice(address: String)
     fun connectBle()
     fun disconnectBle()
     fun setMockMode(enabled: Boolean)

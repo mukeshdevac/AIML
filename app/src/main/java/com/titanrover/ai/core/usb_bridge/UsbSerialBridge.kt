@@ -118,6 +118,12 @@ class UsbSerialBridge(
         )
     }
 
+    override val bleDevices: StateFlow<List<BleScannedDevice>>
+        get() = bleClient.scannedDevices
+
+    override val isBleScanning: StateFlow<Boolean>
+        get() = bleClient.scanningFlow
+
     private val watchdog = WatchdogTimer(
         scope = scope,
         onSendHeartbeat = {
@@ -368,6 +374,22 @@ class UsbSerialBridge(
             }
             is InboundMessage.RawLine -> Unit
         }
+    }
+
+    override fun startBleScan() {
+        if (mockMode) return
+        bleClient.startScan()
+    }
+
+    override fun stopBleScan() {
+        bleClient.stopScan()
+    }
+
+    override fun connectBleDevice(address: String) {
+        if (mockMode) return
+        disconnectUsbInternal(engageStop = false)
+        _connectionState.value = UsbConnectionState.CONNECTING
+        bleClient.connectToAddress(address)
     }
 
     override fun connectBle() {

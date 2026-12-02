@@ -193,43 +193,319 @@
       }
     });
 
+    window.__COCO_LABELS = [
+      'person', 'bicycle', 'car', 'motorcycle', 'airplane', 'bus', 'train', 'truck', 'boat',
+      'traffic light', 'fire hydrant', 'stop sign', 'parking meter', 'bench', 'bird', 'cat',
+      'dog', 'horse', 'sheep', 'cow', 'elephant', 'bear', 'zebra', 'giraffe', 'backpack',
+      'umbrella', 'handbag', 'tie', 'suitcase', 'frisbee', 'skis', 'snowboard', 'sports ball',
+      'kite', 'baseball bat', 'baseball glove', 'skateboard', 'surfboard', 'tennis racket',
+      'bottle', 'wine glass', 'cup', 'fork', 'knife', 'spoon', 'bowl', 'banana', 'apple',
+      'sandwich', 'orange', 'broccoli', 'carrot', 'hot dog', 'pizza', 'donut', 'cake',
+      'chair', 'couch', 'potted plant', 'bed', 'dining table', 'toilet', 'tv', 'laptop',
+      'mouse', 'remote', 'keyboard', 'cell phone', 'microwave', 'oven', 'toaster', 'sink',
+      'refrigerator', 'book', 'clock', 'vase', 'scissors', 'teddy bear', 'hair drier', 'toothbrush'
+    ];
+    window.__COCO_OBJECT_OPTIONS = window.__COCO_LABELS.map(lbl => [
+      lbl.replace(/\b\w/g, c => c.toUpperCase()),
+      lbl
+    ]);
+    window.__OBJECT_MODEL_PROFILES = {
+      YOLO26: {
+        name: 'YOLO26n',
+        arch: 'NMS-Free End-to-End CNN (320x320)',
+        advantage: 'YOLO26n: End-to-end NMS-free 1-to-1 head. Lowest edge latency & fastest real-time rover reaction.'
+      },
+      YOLOV12: {
+        name: 'YOLOv12',
+        arch: 'Area-Attention + R-ELAN CNN',
+        advantage: 'YOLOv12: Area Attention + R-ELAN fuses transformer context with CNN speed for higher accuracy on small/medium objects.'
+      },
+      RFDETR: {
+        name: 'RF-DETR',
+        arch: 'DINOv2 Vision Transformer + Deformable DETR',
+        advantage: 'RF-DETR: DINOv2 Vision Transformer (anchor-free, NMS-free). Excels on occluded, overlapping & complex scenes.'
+      }
+    };
+    window.__OBJECT_LIST_PRESETS = {
+      ALL_80: window.__COCO_LABELS,
+      INDOOR: ['person', 'bottle', 'cup', 'cell phone', 'laptop', 'chair', 'book', 'backpack', 'potted plant', 'tv', 'keyboard', 'mouse', 'remote', 'clock', 'scissors'],
+      VEHICLES: ['bicycle', 'car', 'motorcycle', 'airplane', 'bus', 'train', 'truck', 'boat', 'traffic light', 'fire hydrant', 'stop sign', 'parking meter'],
+      ANIMALS: ['bird', 'cat', 'dog', 'horse', 'sheep', 'cow', 'elephant', 'bear', 'zebra', 'giraffe'],
+      KITCHEN: ['bottle', 'wine glass', 'cup', 'fork', 'knife', 'spoon', 'bowl', 'banana', 'apple', 'sandwich', 'orange', 'broccoli', 'carrot', 'hot dog', 'pizza', 'donut', 'cake', 'refrigerator']
+    };
+    window.__HAND_GESTURE_OPTIONS = [
+      ['Fist (0 Fingers)', 'Fist'],
+      ['1 Finger', '1 Finger'],
+      ['2 Fingers', '2 Fingers'],
+      ['3 Fingers', '3 Fingers'],
+      ['4 Fingers', '4 Fingers'],
+      ['5 Fingers (Open Palm)', '5 Fingers']
+    ];
+    window.__HAND_MODEL_PROFILES = {
+      MEDIAPIPE: {
+        name: 'MediaPipe Hand',
+        arch: '21-Landmark 3D Skeleton',
+        advantage: 'MediaPipe Hand: Predicts 21 3D knuckle/fingertip landmarks. Best for accurate finger counting, pinch math & tilted hands.'
+      },
+      YOLO_HAND_POSE: {
+        name: 'YOLO-Hand Pose',
+        arch: 'Single-Shot Keypoint CNN',
+        advantage: 'YOLO-Hand Pose: Single-pass hand box + keypoints. Best for fast-moving, distant, or multiple hands.'
+      },
+      MOBILENET_GESTURE: {
+        name: 'MobileNet Gesture',
+        arch: 'Direct Crop-to-Gesture CNN',
+        advantage: 'MobileNet Gesture CNN: Classifies hand crop directly without 21-point skeleton math. Lowest CPU & battery usage.'
+      }
+    };
+    window.__FACE_STATE_OPTIONS = [
+      ['Face Detected', 'FACE_DETECTED'],
+      ['Smiling', 'Smiling'],
+      ['Eyes Closed', 'Eyes Closed'],
+      ['Eyes Open', 'EYES_OPEN'],
+      ['Head Left', 'Head Left'],
+      ['Head Right', 'Head Right'],
+      ['Neutral', 'Neutral']
+    ];
+    window.__FACE_MODEL_PROFILES = {
+      MLKIT_FACE: {
+        name: 'ML Kit Face',
+        arch: 'Landmark + Probability Classifier',
+        advantage: 'ML Kit Face: Fast mobile face box + smile/eye-open probabilities & head yaw angles. Great for real-time blinks & smiles.'
+      },
+      MEDIAPIPE_MESH: {
+        name: 'MediaPipe Face Mesh',
+        arch: '468-Point 3D Facial Geometry',
+        advantage: 'MediaPipe Face Mesh: Dense 468 3D landmarks across eyes, brows & lips. Best for fine-grained expression & head-tilt tracking.'
+      },
+      FERPLUS_CNN: {
+        name: 'FER+ Emotion CNN',
+        arch: 'Direct Face-Crop Expression CNN',
+        advantage: 'FER+ Emotion CNN: Direct facial expression classification without 468-point mesh math. Lightweight & low-latency.'
+      }
+    };
+    window.__OCR_SIGN_PRESETS = [
+      ['STOP', 'stop'],
+      ['GO', 'go'],
+      ['LEFT', 'left'],
+      ['RIGHT', 'right'],
+      ['EXIT', 'exit'],
+      ['DANGER', 'danger'],
+      ['TURN', 'turn'],
+      ['SLOW', 'slow']
+    ];
+    window.__OCR_MODEL_PROFILES = {
+      MLKIT_OCR: {
+        name: 'ML Kit OCR v2',
+        arch: 'Mobile CNN + CTC Sequence Recognizer',
+        advantage: 'ML Kit OCR v2: Ultra-fast mobile text block detection + CTC decoding. Best for printed signs & real-time rover labels.'
+      },
+      PADDLE_OCR: {
+        name: 'PaddleOCR (PP-OCRv4)',
+        arch: 'DBNet Detector + SVTR Transformer',
+        advantage: 'PaddleOCR: Differentiable Binarization + SVTR Transformer. Excels on tilted, curved, or small distant scene text.'
+      },
+      TROCR: {
+        name: 'TrOCR',
+        arch: 'ViT Encoder + Text Transformer Decoder',
+        advantage: 'TrOCR: End-to-end Vision-Language Transformer. Best on noisy backgrounds, stylized fonts & handwritten text.'
+      }
+    };
+    window.__COLOR_OPTIONS = [
+      ['Red', 'red'],
+      ['Green', 'green'],
+      ['Blue', 'blue'],
+      ['Yellow', 'yellow']
+    ];
+    window.__COLOR_POS_OPTIONS = [
+      ['Anywhere', 'any'],
+      ['Left', 'left'],
+      ['Center', 'center'],
+      ['Right', 'right']
+    ];
+    window.__LINE_POS_OPTIONS = [
+      ['Line Left', 'line left'],
+      ['Line Center', 'line center'],
+      ['Line Right', 'line right'],
+      ['Line Lost', 'line lost']
+    ];
+    window.__COLOR_LINE_PROFILES = {
+      HSV_BLOB: {
+        name: 'HSV Color Blob',
+        arch: 'Hue-Saturation-Value Thresholding',
+        advantage: 'HSV Color Blob: Ultra-fast pixel math with zero neural-network overhead. Best for bright colored balls & markers.'
+      },
+      LINE_PID: {
+        name: 'Adaptive Line Tracker',
+        arch: 'Bottom-Strip Luminance Centroid',
+        advantage: 'Adaptive Line Tracker: Scans floor strips to compute steering error (-100..+100%) for smooth high-speed line following.'
+      },
+      LANENET: {
+        name: 'LaneNet Path Seg',
+        arch: 'Semantic Lane Segmentation',
+        advantage: 'LaneNet Path Seg: Segments drivable lanes pixel-by-pixel, handling shadows & glare better than fixed HSV.'
+      }
+    };
+    window.__QR_TAG_PRESETS = [
+      ['STOP', 'stop'],
+      ['GO', 'go'],
+      ['LEFT', 'left'],
+      ['RIGHT', 'right'],
+      ['DOCK', 'dock'],
+      ['PICKUP', 'pickup'],
+      ['STATION 1', 'station 1'],
+      ['STATION 2', 'station 2']
+    ];
+    window.__QR_MODEL_PROFILES = {
+      MLKIT_QR: {
+        name: 'ML Kit QR / Barcode',
+        arch: 'Mobile Finder + Reed-Solomon Decoder',
+        advantage: 'ML Kit QR / Barcode: Instant checkpoint reading with low CPU usage for 1D & 2D codes.'
+      },
+      APRILTAG: {
+        name: 'AprilTag (36h11)',
+        arch: 'Robotics Fiducial Quad-Edge Detector',
+        advantage: 'AprilTag: Works at steep angles & low resolution and supports 3D distance/alignment for rover docking.'
+      },
+      WECHAT_QR: {
+        name: 'WeChat QR (CNN)',
+        arch: 'CNN Super-Resolution + QR Decoder',
+        advantage: 'WeChat QR: CNN locates & sharpens small, tilted, or motion-blurred QR codes while moving.'
+      }
+    };
+
     Blockly.defineBlocksWithJsonArray([
       {
         type: 'ai_hand_gesture',
-        message0: 'Hand / Finger == %1',
+        message0: 'MediaPipe (21-Landmark) Hand == %1',
         args0: [{
           type: 'field_dropdown',
           name: 'GESTURE',
-          options: [
-            ['Fist (0)', 'Fist'],
-            ['1 Finger', '1 Finger'],
-            ['2 Fingers', '2 Fingers'],
-            ['3 Fingers', '3 Fingers'],
-            ['4 Fingers', '4 Fingers'],
-            ['5 Fingers', '5 Fingers']
-          ]
+          options: function() { return window.__HAND_GESTURE_OPTIONS; }
         }],
         output: 'Boolean',
-        style: 'display_blocks'
+        style: 'display_blocks',
+        tooltip: 'MediaPipe Hand Landmarker: Palm detector + 21 3D landmarks. Best for accurate finger counting (0-5) and tilted hands.'
+      },
+      {
+        type: 'ai_yolo_hand_gesture',
+        message0: 'YOLO-Hand Pose (Keypoint CNN) == %1',
+        args0: [{
+          type: 'field_dropdown',
+          name: 'GESTURE',
+          options: function() { return window.__HAND_GESTURE_OPTIONS; }
+        }],
+        output: 'Boolean',
+        style: 'display_blocks',
+        tooltip: 'YOLO-Hand Pose: Single-shot CNN predicting hand box + keypoints in one pass. Best for fast or distant hands.'
+      },
+      {
+        type: 'ai_mobilenet_hand_gesture',
+        message0: 'MobileNet Gesture CNN == %1',
+        args0: [{
+          type: 'field_dropdown',
+          name: 'GESTURE',
+          options: function() { return window.__HAND_GESTURE_OPTIONS; }
+        }],
+        output: 'Boolean',
+        style: 'display_blocks',
+        tooltip: 'MobileNet Gesture CNN: Direct image-to-gesture classifier without skeleton math. Lowest CPU & battery usage.'
+      },
+      {
+        type: 'ai_hand_model_advantage_info',
+        message0: '%1 Hand Architecture & Advantage',
+        args0: [{
+          type: 'field_dropdown',
+          name: 'MODEL',
+          options: [
+            ['MediaPipe Hand', 'MEDIAPIPE'],
+            ['YOLO-Hand Pose', 'YOLO_HAND_POSE'],
+            ['MobileNet Gesture CNN', 'MOBILENET_GESTURE']
+          ]
+        }],
+        output: 'String',
+        style: 'display_blocks',
+        tooltip: 'Returns how the selected finger/hand AI model works and its key advantage.'
+      },
+      {
+        type: 'ai_hand_available_gestures',
+        message0: 'Available Gestures List',
+        output: 'Array',
+        style: 'display_blocks',
+        tooltip: 'Returns the list of supported finger & hand gestures (Fist through 5 Fingers).'
+      },
+      {
+        type: 'ai_live_hand_gesture',
+        message0: 'Live Detected Gesture',
+        output: 'String',
+        style: 'display_blocks',
+        tooltip: 'Returns the current gesture label detected by the live camera.'
       },
       {
         type: 'ai_face_feature',
-        message0: 'Face AI == %1',
+        message0: 'ML Kit Face / Eye == %1',
         args0: [{
           type: 'field_dropdown',
           name: 'FEATURE',
-          options: [
-            ['Face Detected', 'FACE_DETECTED'],
-            ['Smiling', 'Smiling'],
-            ['Eyes Closed', 'Eyes Closed'],
-            ['Eyes Open', 'EYES_OPEN'],
-            ['Head Left', 'Head Left'],
-            ['Head Right', 'Head Right'],
-            ['Neutral', 'Neutral']
-          ]
+          options: function() { return window.__FACE_STATE_OPTIONS; }
         }],
         output: 'Boolean',
-        style: 'display_blocks'
+        style: 'display_blocks',
+        tooltip: 'ML Kit Face Classifier: Fast face landmarks + smile/eye-open probabilities and head turn angles.'
+      },
+      {
+        type: 'ai_mediapipe_face_mesh',
+        message0: 'MediaPipe Face Mesh (468) == %1',
+        args0: [{
+          type: 'field_dropdown',
+          name: 'FEATURE',
+          options: function() { return window.__FACE_STATE_OPTIONS; }
+        }],
+        output: 'Boolean',
+        style: 'display_blocks',
+        tooltip: 'MediaPipe Face Mesh: 468 3D landmarks across eyes, brows, and mouth for fine-grained expression & blink tracking.'
+      },
+      {
+        type: 'ai_ferplus_emotion',
+        message0: 'FER+ Emotion CNN == %1',
+        args0: [{
+          type: 'field_dropdown',
+          name: 'FEATURE',
+          options: function() { return window.__FACE_STATE_OPTIONS; }
+        }],
+        output: 'Boolean',
+        style: 'display_blocks',
+        tooltip: 'FER+ Emotion CNN: Lightweight direct face-crop expression classifier without 468-point mesh overhead.'
+      },
+      {
+        type: 'ai_face_model_advantage_info',
+        message0: '%1 Face Architecture & Advantage',
+        args0: [{
+          type: 'field_dropdown',
+          name: 'MODEL',
+          options: [
+            ['ML Kit Face', 'MLKIT_FACE'],
+            ['MediaPipe Face Mesh', 'MEDIAPIPE_MESH'],
+            ['FER+ Emotion CNN', 'FERPLUS_CNN']
+          ]
+        }],
+        output: 'String',
+        style: 'display_blocks',
+        tooltip: 'Returns how the selected face/eye/emotion AI model works and its key advantage.'
+      },
+      {
+        type: 'ai_face_available_states',
+        message0: 'Available Face & Eye States List',
+        output: 'Array',
+        style: 'display_blocks',
+        tooltip: 'Returns the list of detectable face, eye, and emotion states.'
+      },
+      {
+        type: 'ai_live_face_state',
+        message0: 'Live Detected Face State',
+        output: 'String',
+        style: 'display_blocks',
+        tooltip: 'Returns the current face/eye/emotion state detected by the live camera.'
       },
       {
         type: 'ai_eye_detect',
@@ -253,31 +529,293 @@
         style: 'display_blocks'
       },
       {
+        type: 'ai_ocr_mlkit_contains',
+        message0: 'ML Kit OCR Text contains %1',
+        args0: [{ type: 'field_input', name: 'TEXT', text: 'stop' }],
+        output: 'Boolean',
+        style: 'display_blocks',
+        tooltip: 'ML Kit OCR v2: Fast CNN + CTC sequence recognizer for real-time printed signs and labels.'
+      },
+      {
+        type: 'ai_ocr_paddle_contains',
+        message0: 'PaddleOCR (DBNet+SVTR) Text contains %1',
+        args0: [{ type: 'field_input', name: 'TEXT', text: 'stop' }],
+        output: 'Boolean',
+        style: 'display_blocks',
+        tooltip: 'PaddleOCR (PP-OCRv4): DBNet + SVTR Transformer; excels on rotated, curved, or distant scene text.'
+      },
+      {
+        type: 'ai_ocr_trocr_contains',
+        message0: 'TrOCR (Transformer) Text contains %1',
+        args0: [{ type: 'field_input', name: 'TEXT', text: 'stop' }],
+        output: 'Boolean',
+        style: 'display_blocks',
+        tooltip: 'TrOCR: Vision-Language Transformer (ViT + RoBERTa); best on noisy, stylized, or handwritten text.'
+      },
+      {
+        type: 'ai_ocr_sign_preset',
+        message0: 'OCR Sign Preset == %1',
+        args0: [{
+          type: 'field_dropdown',
+          name: 'SIGN',
+          options: function() { return window.__OCR_SIGN_PRESETS; }
+        }],
+        output: 'Boolean',
+        style: 'display_blocks',
+        tooltip: 'Checks if the live extracted camera text contains the selected robot sign.'
+      },
+      {
+        type: 'ai_ocr_model_advantage_info',
+        message0: '%1 OCR Architecture & Advantage',
+        args0: [{
+          type: 'field_dropdown',
+          name: 'MODEL',
+          options: [
+            ['ML Kit OCR v2', 'MLKIT_OCR'],
+            ['PaddleOCR (PP-OCRv4)', 'PADDLE_OCR'],
+            ['TrOCR (Transformer)', 'TROCR']
+          ]
+        }],
+        output: 'String',
+        style: 'display_blocks',
+        tooltip: 'Returns how the selected image-to-text OCR model works and its key advantage.'
+      },
+      {
+        type: 'ai_ocr_available_signs',
+        message0: 'Available Sign Presets List',
+        output: 'Array',
+        style: 'display_blocks',
+        tooltip: 'Returns the list of common robot navigation sign keywords.'
+      },
+      {
+        type: 'ai_live_ocr_text',
+        message0: 'Live Extracted Text',
+        output: 'String',
+        style: 'display_blocks',
+        tooltip: 'Returns the live text string currently extracted from the camera image.'
+      },
+      {
+        type: 'ai_color_hsv_detected',
+        message0: 'HSV Color Blob == %1 at %2',
+        args0: [
+          { type: 'field_dropdown', name: 'COLOR', options: function() { return window.__COLOR_OPTIONS; } },
+          { type: 'field_dropdown', name: 'POS', options: function() { return window.__COLOR_POS_OPTIONS; } }
+        ],
+        output: 'Boolean',
+        style: 'display_blocks',
+        tooltip: 'HSV Color Blob: Classic HSV thresholding + centroid position (Left, Center, Right, Anywhere).'
+      },
+      {
+        type: 'ai_line_pid_position',
+        message0: 'Adaptive Line Tracker == %1',
+        args0: [{ type: 'field_dropdown', name: 'LINE', options: function() { return window.__LINE_POS_OPTIONS; } }],
+        output: 'Boolean',
+        style: 'display_blocks',
+        tooltip: 'Adaptive Line Tracker: Tracks dark floor tape line and reports Left, Center, Right, or Lost.'
+      },
+      {
+        type: 'ai_lanenet_path',
+        message0: 'LaneNet Path Seg == %1',
+        args0: [{ type: 'field_dropdown', name: 'LINE', options: function() { return window.__LINE_POS_OPTIONS; } }],
+        output: 'Boolean',
+        style: 'display_blocks',
+        tooltip: 'LaneNet Path Segmentation: Deep learning lane segmentation concept for shadow & glare robustness.'
+      },
+      {
+        type: 'ai_color_line_advantage_info',
+        message0: '%1 Color/Line Architecture & Advantage',
+        args0: [{
+          type: 'field_dropdown',
+          name: 'MODEL',
+          options: [
+            ['HSV Color Blob', 'HSV_BLOB'],
+            ['Adaptive Line Tracker', 'LINE_PID'],
+            ['LaneNet Path Seg', 'LANENET']
+          ]
+        }],
+        output: 'String',
+        style: 'display_blocks',
+        tooltip: 'Returns how the selected Color & Line AI approach works and its key advantage.'
+      },
+      {
+        type: 'ai_color_available_list',
+        message0: 'Available Colors & Line States List',
+        output: 'Array',
+        style: 'display_blocks',
+        tooltip: 'Returns the list of supported colors (Red, Green, Blue, Yellow) and line states.'
+      },
+      {
+        type: 'ai_live_line_error',
+        message0: 'Live Line Steering Error (-100..100)',
+        output: 'Number',
+        style: 'display_blocks',
+        tooltip: 'Returns live horizontal line offset (-100 = far left, 0 = center, +100 = far right) for PID steering.'
+      },
+      {
+        type: 'ai_qr_mlkit_contains',
+        message0: 'ML Kit QR / Barcode contains %1',
+        args0: [{ type: 'field_input', name: 'TEXT', text: 'stop' }],
+        output: 'Boolean',
+        style: 'display_blocks',
+        tooltip: 'ML Kit QR / Barcode: Fast mobile finder + Reed-Solomon decoder for QR & barcodes.'
+      },
+      {
+        type: 'ai_apriltag_contains',
+        message0: 'AprilTag (36h11) Tag contains %1',
+        args0: [{ type: 'field_input', name: 'TEXT', text: 'dock' }],
+        output: 'Boolean',
+        style: 'display_blocks',
+        tooltip: 'AprilTag (36h11): Robotics fiducial marker detector for steep angles & 3D rover docking.'
+      },
+      {
+        type: 'ai_wechat_qr_contains',
+        message0: 'WeChat QR (CNN) contains %1',
+        args0: [{ type: 'field_input', name: 'TEXT', text: 'left' }],
+        output: 'Boolean',
+        style: 'display_blocks',
+        tooltip: 'WeChat QR (CNN): CNN-assisted detector for small, tilted, or motion-blurred QR codes.'
+      },
+      {
+        type: 'ai_qr_command_preset',
+        message0: 'QR Navigation Tag == %1',
+        args0: [{ type: 'field_dropdown', name: 'TAG', options: function() { return window.__QR_TAG_PRESETS; } }],
+        output: 'Boolean',
+        style: 'display_blocks',
+        tooltip: 'Checks if the live decoded QR code matches a standard robot navigation tag.'
+      },
+      {
+        type: 'ai_qr_advantage_info',
+        message0: '%1 Tag Architecture & Advantage',
+        args0: [{
+          type: 'field_dropdown',
+          name: 'MODEL',
+          options: [
+            ['ML Kit QR / Barcode', 'MLKIT_QR'],
+            ['AprilTag (36h11)', 'APRILTAG'],
+            ['WeChat QR (CNN)', 'WECHAT_QR']
+          ]
+        }],
+        output: 'String',
+        style: 'display_blocks',
+        tooltip: 'Returns how the selected QR / Tag AI model works and its key advantage.'
+      },
+      {
+        type: 'ai_qr_available_tags',
+        message0: 'Available Navigation Tags List',
+        output: 'Array',
+        style: 'display_blocks',
+        tooltip: 'Returns the list of standard QR navigation checkpoint tags.'
+      },
+      {
+        type: 'ai_live_qr_text',
+        message0: 'Live Decoded QR / Tag Text',
+        output: 'String',
+        style: 'display_blocks',
+        tooltip: 'Returns the live text decoded from the QR code in view.'
+      },
+      {
         type: 'ai_object_detected',
-        message0: 'YOLO26 Object == %1',
+        message0: 'YOLO26n (NMS-Free) Object == %1',
         args0: [{
           type: 'field_dropdown',
           name: 'OBJ',
-          options: [
-            ['Person', 'person'],
-            ['Bottle', 'bottle'],
-            ['Cup / Mug', 'cup'],
-            ['Mobile Phone', 'cell phone'],
-            ['Laptop', 'laptop'],
-            ['Chair', 'chair'],
-            ['Book', 'book'],
-            ['Backpack', 'backpack'],
-            ['Plant', 'potted plant'],
-            ['Dog', 'dog'],
-            ['Cat', 'cat'],
-            ['Car', 'car'],
-            ['TV / Monitor', 'tv'],
-            ['Keyboard', 'keyboard'],
-            ['Mouse', 'mouse']
-          ]
+          options: function() { return window.__COCO_OBJECT_OPTIONS; }
         }],
         output: 'Boolean',
-        style: 'display_blocks'
+        style: 'display_blocks',
+        tooltip: 'YOLO26n: End-to-end NMS-free CNN. Ultra-fast edge inference with zero NMS post-processing delay — best for real-time rover control. Supports 80 COCO classes.'
+      },
+      {
+        type: 'ai_yolov12_detected',
+        message0: 'YOLOv12 (Area-Attn) Object == %1',
+        args0: [{
+          type: 'field_dropdown',
+          name: 'OBJ',
+          options: function() { return window.__COCO_OBJECT_OPTIONS; }
+        }],
+        output: 'Boolean',
+        style: 'display_blocks',
+        tooltip: 'YOLOv12: Attention-centric CNN (Area Attention + R-ELAN). Combines transformer-like receptive field with CNN speed for high accuracy on small & medium objects.'
+      },
+      {
+        type: 'ai_rfdetr_detected',
+        message0: 'RF-DETR (Transformer) Object == %1',
+        args0: [{
+          type: 'field_dropdown',
+          name: 'OBJ',
+          options: function() { return window.__COCO_OBJECT_OPTIONS; }
+        }],
+        output: 'Boolean',
+        style: 'display_blocks',
+        tooltip: 'RF-DETR: DINOv2 Vision Transformer + Deformable DETR decoder. Anchor-free & NMS-free; excels at occluded, overlapping, and complex scenes via global context.'
+      },
+      {
+        type: 'ai_model_select_profile',
+        message0: 'Set Object Model %1 (Min Conf %2 %)',
+        args0: [
+          {
+            type: 'field_dropdown',
+            name: 'MODEL',
+            options: [
+              ['YOLO26n (NMS-Free Edge CNN)', 'YOLO26'],
+              ['YOLOv12 (Area-Attention CNN)', 'YOLOV12'],
+              ['RF-DETR (DINOv2 Transformer)', 'RFDETR']
+            ]
+          },
+          { type: 'field_number', name: 'CONF', value: 38, min: 15, max: 95 }
+        ],
+        previousStatement: null,
+        nextStatement: null,
+        style: 'display_blocks',
+        tooltip: 'Switch active object detection model profile and minimum confidence threshold, updating live status with its architecture.'
+      },
+      {
+        type: 'ai_model_advantage_info',
+        message0: '%1 Architecture & Advantage',
+        args0: [{
+          type: 'field_dropdown',
+          name: 'MODEL',
+          options: [
+            ['YOLO26n', 'YOLO26'],
+            ['YOLOv12', 'YOLOV12'],
+            ['RF-DETR', 'RFDETR']
+          ]
+        }],
+        output: 'String',
+        style: 'display_blocks',
+        tooltip: 'Returns how the selected object detection model works and its key performance advantage.'
+      },
+      {
+        type: 'ai_model_available_objects',
+        message0: 'Available Object List (%1)',
+        args0: [{
+          type: 'field_dropdown',
+          name: 'MODEL',
+          options: [
+            ['All 80 COCO Objects (YOLO26/v12/DETR)', 'ALL_80'],
+            ['Indoor & Desk (15)', 'INDOOR'],
+            ['Vehicles & Street (12)', 'VEHICLES'],
+            ['Animals (10)', 'ANIMALS'],
+            ['Kitchen & Food (18)', 'KITCHEN']
+          ]
+        }],
+        output: 'Array',
+        style: 'display_blocks',
+        tooltip: 'Returns the list of detectable object labels available for the selected model / category.'
+      },
+      {
+        type: 'ai_live_detected_objects',
+        message0: 'Live Detected Objects List',
+        output: 'Array',
+        style: 'display_blocks',
+        tooltip: 'Returns a list of all object labels currently detected by the live camera.'
+      },
+      {
+        type: 'ai_object_count',
+        message0: 'Detected Object Count',
+        output: 'Number',
+        style: 'display_blocks',
+        tooltip: 'Returns the number of objects currently detected in the camera frame.'
       },
       {
         type: 'ai_object_custom',
@@ -302,9 +840,62 @@
       },
       {
         type: 'ai_voice_command',
-        message0: 'Voice Command contains %1',
+        message0: 'Moonshine Tiny Voice contains %1',
         args0: [{ type: 'field_input', name: 'PHRASE', text: 'forward' }],
         output: 'Boolean',
+        style: 'audio_blocks',
+        tooltip: 'Fast streaming ASR (Moonshine Tiny) for continuous Rover voice commands.'
+      },
+      {
+        type: 'ai_voice_whisper',
+        message0: 'Whisper Tiny Voice contains %1',
+        args0: [{ type: 'field_input', name: 'PHRASE', text: 'stop' }],
+        output: 'Boolean',
+        style: 'audio_blocks',
+        tooltip: 'Noise-robust ASR (Whisper Tiny) for varied accents and longer phrases.'
+      },
+      {
+        type: 'ai_voice_keyword_cnn',
+        message0: 'Keyword CNN Command == %1',
+        args0: [{
+          type: 'field_dropdown',
+          name: 'CMD',
+          options: [
+            ['Forward', 'forward'], ['Backward', 'backward'], ['Left', 'left'],
+            ['Right', 'right'], ['Stop', 'stop'], ['Spin', 'spin'],
+            ['Dance', 'dance'], ['Follow', 'follow'], ['Scan', 'scan'], ['Hello', 'hello']
+          ]
+        }],
+        output: 'Boolean',
+        style: 'audio_blocks',
+        tooltip: 'Ultra-low-latency keyword spotter (<30ms) for instant single-word commands.'
+      },
+      {
+        type: 'ai_voice_available_commands',
+        message0: 'Voice Keyword Preset %1',
+        args0: [{
+          type: 'field_dropdown',
+          name: 'CMD',
+          options: [
+            ['forward', 'forward'], ['backward', 'backward'], ['left', 'left'],
+            ['right', 'right'], ['stop', 'stop'], ['turn left', 'turn left'],
+            ['turn right', 'turn right'], ['speed up', 'speed up'], ['slow down', 'slow down'], ['follow me', 'follow me']
+          ]
+        }],
+        output: 'String',
+        style: 'audio_blocks'
+      },
+      {
+        type: 'ai_live_voice_text',
+        message0: 'Live Voice Text',
+        output: 'String',
+        style: 'audio_blocks'
+      },
+      {
+        type: 'ai_voice_model_advantage_info',
+        message0: 'Voice AI: Moonshine Tiny (Fast Stream) | Whisper Tiny (Noisy) | Keyword CNN (<30ms)',
+        previousStatement: null,
+        nextStatement: null,
         style: 'audio_blocks'
       },
       {
@@ -316,14 +907,112 @@
       },
       {
         type: 'sensor_phone_tilt',
-        message0: 'Phone Tilted %1',
+        message0: 'Phone Tilted == %1',
         args0: [{
           type: 'field_dropdown',
           name: 'DIR',
           options: [['Left', 'LEFT'], ['Right', 'RIGHT'], ['Forward', 'FWD'], ['Back', 'BACK']]
         }],
         output: 'Boolean',
-        style: 'iot_blocks'
+        style: 'iot_blocks',
+        tooltip: 'Detects when the phone is tilted Left, Right, Forward, or Back (>18 deg).'
+      },
+      {
+        type: 'mobile_imu_angle',
+        message0: 'Phone %1 Angle (deg)',
+        args0: [{
+          type: 'field_dropdown',
+          name: 'AXIS',
+          options: [
+            ['Roll (Left/Right)', 'ROLL'],
+            ['Pitch (Fwd/Back)', 'PITCH'],
+            ['Compass Azimuth (0-360°)', 'AZIMUTH']
+          ]
+        }],
+        output: 'Number',
+        style: 'iot_blocks',
+        tooltip: 'Reads live phone orientation angle in degrees from the IMU & magnetometer.'
+      },
+      {
+        type: 'mobile_imu_accel_gyro',
+        message0: 'Phone IMU %1',
+        args0: [{
+          type: 'field_dropdown',
+          name: 'METRIC',
+          options: [
+            ['Accel X (m/s²)', 'AX'],
+            ['Accel Y (m/s²)', 'AY'],
+            ['Accel Z (m/s²)', 'AZ'],
+            ['Gyro X (rad/s)', 'GX'],
+            ['Gyro Y (rad/s)', 'GY'],
+            ['Gyro Z (rad/s)', 'GZ'],
+            ['Total Accel Magnitude', 'MAG']
+          ]
+        }],
+        output: 'Number',
+        style: 'iot_blocks',
+        tooltip: 'Reads live accelerometer or gyroscope values from the mobile device.'
+      },
+      {
+        type: 'mobile_phone_shaken',
+        message0: 'Phone Shaken?',
+        output: 'Boolean',
+        style: 'iot_blocks',
+        tooltip: 'Returns true when phone acceleration magnitude exceeds 14 m/s².'
+      },
+      {
+        type: 'mobile_mic_loud',
+        message0: 'Phone Mic Loud Sound? (> %1 dBFS)',
+        args0: [{ type: 'field_number', name: 'DB', value: -18, min: -60, max: 0 }],
+        output: 'Boolean',
+        style: 'audio_blocks',
+        tooltip: 'Returns true when mobile microphone sound level exceeds the dBFS threshold (e.g. clap or shout).'
+      },
+      {
+        type: 'mobile_mic_db',
+        message0: 'Phone Mic Level (dBFS)',
+        output: 'Number',
+        style: 'audio_blocks',
+        tooltip: 'Reads live mobile microphone loudness in dBFS (-60 silent to 0 max).'
+      },
+      {
+        type: 'mobile_gps_has_fix',
+        message0: 'Phone GPS Fix Ready?',
+        output: 'Boolean',
+        style: 'iot_blocks',
+        tooltip: 'Returns true when the mobile GPS has a valid satellite fix.'
+      },
+      {
+        type: 'mobile_gps_value',
+        message0: 'Phone GPS %1',
+        args0: [{
+          type: 'field_dropdown',
+          name: 'FIELD',
+          options: [
+            ['Latitude', 'LAT'],
+            ['Longitude', 'LON'],
+            ['Altitude (m)', 'ALT'],
+            ['Speed (m/s)', 'SPD']
+          ]
+        }],
+        output: 'Number',
+        style: 'iot_blocks',
+        tooltip: 'Reads live mobile GPS coordinates, altitude, or ground speed.'
+      },
+      {
+        type: 'mobile_battery_value',
+        message0: 'Phone Battery %1',
+        args0: [{
+          type: 'field_dropdown',
+          name: 'FIELD',
+          options: [
+            ['Level (%)', 'PCT'],
+            ['Temperature (°C)', 'TEMP']
+          ]
+        }],
+        output: 'Number',
+        style: 'iot_blocks',
+        tooltip: 'Reads mobile battery percentage or temperature.'
       },
       {
         type: 'sensor_digital',
@@ -407,13 +1096,47 @@
     const jsGen = javascript.javascriptGenerator;
     jsGen.forBlock['ai_hand_gesture'] = function(block) {
       const g = block.getFieldValue('GESTURE');
-      return [`(__liveState().gesture.indexOf(${JSON.stringify(g)}) !== -1)`, javascript.Order.ATOMIC];
+      return [`__checkHandGesture('MEDIAPIPE', ${JSON.stringify(g)})`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['ai_yolo_hand_gesture'] = function(block) {
+      const g = block.getFieldValue('GESTURE');
+      return [`__checkHandGesture('YOLO_HAND_POSE', ${JSON.stringify(g)})`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['ai_mobilenet_hand_gesture'] = function(block) {
+      const g = block.getFieldValue('GESTURE');
+      return [`__checkHandGesture('MOBILENET_GESTURE', ${JSON.stringify(g)})`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['ai_hand_model_advantage_info'] = function(block) {
+      const m = block.getFieldValue('MODEL') || 'MEDIAPIPE';
+      return [`(window.__HAND_MODEL_PROFILES[${JSON.stringify(m)}]?.advantage || '')`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['ai_hand_available_gestures'] = function() {
+      return [`window.__HAND_GESTURE_OPTIONS.map(o => o[1])`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['ai_live_hand_gesture'] = function() {
+      return [`(__liveState().gesture || '')`, javascript.Order.ATOMIC];
     };
     jsGen.forBlock['ai_face_feature'] = function(block) {
       const f = block.getFieldValue('FEATURE');
-      if (f === 'FACE_DETECTED') return [`(__liveState().faceCount > 0)`, javascript.Order.ATOMIC];
-      if (f === 'EYES_OPEN') return [`(__liveState().faceCount > 0 && __liveState().faceFeature.indexOf('Eyes Closed') === -1)`, javascript.Order.ATOMIC];
-      return [`(__liveState().faceFeature.indexOf(${JSON.stringify(f)}) !== -1)`, javascript.Order.ATOMIC];
+      return [`__checkFaceFeature('MLKIT_FACE', ${JSON.stringify(f)})`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['ai_mediapipe_face_mesh'] = function(block) {
+      const f = block.getFieldValue('FEATURE');
+      return [`__checkFaceFeature('MEDIAPIPE_MESH', ${JSON.stringify(f)})`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['ai_ferplus_emotion'] = function(block) {
+      const f = block.getFieldValue('FEATURE');
+      return [`__checkFaceFeature('FERPLUS_CNN', ${JSON.stringify(f)})`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['ai_face_model_advantage_info'] = function(block) {
+      const m = block.getFieldValue('MODEL') || 'MLKIT_FACE';
+      return [`(window.__FACE_MODEL_PROFILES[${JSON.stringify(m)}]?.advantage || '')`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['ai_face_available_states'] = function() {
+      return [`window.__FACE_STATE_OPTIONS.map(o => o[0])`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['ai_live_face_state'] = function() {
+      return [`(__liveState().faceFeature || '')`, javascript.Order.ATOMIC];
     };
     jsGen.forBlock['ai_eye_detect'] = function(block) {
       const s = block.getFieldValue('EYE_STATE');
@@ -427,9 +1150,111 @@
       }
       return [`(__liveState().person.toLowerCase() === ${JSON.stringify(n.toLowerCase())})`, javascript.Order.ATOMIC];
     };
+    jsGen.forBlock['ai_ocr_mlkit_contains'] = function(block) {
+      const t = (block.getFieldValue('TEXT') || '').trim().toLowerCase();
+      return [`__checkOcrText('MLKIT_OCR', ${JSON.stringify(t)})`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['ai_ocr_paddle_contains'] = function(block) {
+      const t = (block.getFieldValue('TEXT') || '').trim().toLowerCase();
+      return [`__checkOcrText('PADDLE_OCR', ${JSON.stringify(t)})`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['ai_ocr_trocr_contains'] = function(block) {
+      const t = (block.getFieldValue('TEXT') || '').trim().toLowerCase();
+      return [`__checkOcrText('TROCR', ${JSON.stringify(t)})`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['ai_ocr_sign_preset'] = function(block) {
+      const s = (block.getFieldValue('SIGN') || '').trim().toLowerCase();
+      return [`__checkOcrText('MLKIT_OCR', ${JSON.stringify(s)})`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['ai_ocr_model_advantage_info'] = function(block) {
+      const m = block.getFieldValue('MODEL') || 'MLKIT_OCR';
+      return [`(window.__OCR_MODEL_PROFILES[${JSON.stringify(m)}]?.advantage || '')`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['ai_ocr_available_signs'] = function() {
+      return [`window.__OCR_SIGN_PRESETS.map(s => s[0])`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['ai_live_ocr_text'] = function() {
+      return [`(__liveState().ocrText || '')`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['ai_color_hsv_detected'] = function(block) {
+      const c = (block.getFieldValue('COLOR') || 'red').toLowerCase();
+      const p = (block.getFieldValue('POS') || 'any').toLowerCase();
+      return [`__checkColorBlob('HSV_BLOB', ${JSON.stringify(c)}, ${JSON.stringify(p)})`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['ai_line_pid_position'] = function(block) {
+      const l = (block.getFieldValue('LINE') || 'line center').toLowerCase();
+      return [`__checkLinePos('LINE_PID', ${JSON.stringify(l)})`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['ai_lanenet_path'] = function(block) {
+      const l = (block.getFieldValue('LINE') || 'line center').toLowerCase();
+      return [`__checkLinePos('LANENET', ${JSON.stringify(l)})`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['ai_color_line_advantage_info'] = function(block) {
+      const m = block.getFieldValue('MODEL') || 'HSV_BLOB';
+      return [`(window.__COLOR_LINE_PROFILES[${JSON.stringify(m)}]?.advantage || '')`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['ai_color_available_list'] = function() {
+      return [`['Red', 'Green', 'Blue', 'Yellow', 'Line Left', 'Line Center', 'Line Right']`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['ai_live_line_error'] = function() {
+      return [`Number(__liveState().lineError || 0)`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['ai_qr_mlkit_contains'] = function(block) {
+      const t = (block.getFieldValue('TEXT') || '').trim().toLowerCase();
+      return [`__checkQrText('MLKIT_QR', ${JSON.stringify(t)})`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['ai_apriltag_contains'] = function(block) {
+      const t = (block.getFieldValue('TEXT') || '').trim().toLowerCase();
+      return [`__checkQrText('APRILTAG', ${JSON.stringify(t)})`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['ai_wechat_qr_contains'] = function(block) {
+      const t = (block.getFieldValue('TEXT') || '').trim().toLowerCase();
+      return [`__checkQrText('WECHAT_QR', ${JSON.stringify(t)})`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['ai_qr_command_preset'] = function(block) {
+      const t = (block.getFieldValue('TAG') || '').trim().toLowerCase();
+      return [`__checkQrText('MLKIT_QR', ${JSON.stringify(t)})`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['ai_qr_advantage_info'] = function(block) {
+      const m = block.getFieldValue('MODEL') || 'MLKIT_QR';
+      return [`(window.__QR_MODEL_PROFILES[${JSON.stringify(m)}]?.advantage || '')`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['ai_qr_available_tags'] = function() {
+      return [`window.__QR_TAG_PRESETS.map(t => t[0])`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['ai_live_qr_text'] = function() {
+      return [`(__liveState().qrText || '')`, javascript.Order.ATOMIC];
+    };
     jsGen.forBlock['ai_object_detected'] = function(block) {
       const o = (block.getFieldValue('OBJ') || '').toLowerCase();
-      return [`((__liveState().objects || '').indexOf(${JSON.stringify(o)}) !== -1)`, javascript.Order.ATOMIC];
+      return [`__checkModelObject('YOLO26', ${JSON.stringify(o)})`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['ai_yolov12_detected'] = function(block) {
+      const o = (block.getFieldValue('OBJ') || '').toLowerCase();
+      return [`__checkModelObject('YOLOV12', ${JSON.stringify(o)})`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['ai_rfdetr_detected'] = function(block) {
+      const o = (block.getFieldValue('OBJ') || '').toLowerCase();
+      return [`__checkModelObject('RFDETR', ${JSON.stringify(o)})`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['ai_model_select_profile'] = function(block) {
+      const m = block.getFieldValue('MODEL') || 'YOLO26';
+      const c = Number(block.getFieldValue('CONF') || 38);
+      return `__selectObjectModel(${JSON.stringify(m)}, ${c});\n`;
+    };
+    jsGen.forBlock['ai_model_advantage_info'] = function(block) {
+      const m = block.getFieldValue('MODEL') || 'YOLO26';
+      return [`(window.__OBJECT_MODEL_PROFILES[${JSON.stringify(m)}]?.advantage || '')`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['ai_model_available_objects'] = function(block) {
+      const m = block.getFieldValue('MODEL') || 'ALL_80';
+      return [`(window.__OBJECT_LIST_PRESETS[${JSON.stringify(m)}] || window.__COCO_LABELS).slice()`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['ai_live_detected_objects'] = function() {
+      return [`(__liveState().objects ? __liveState().objects.split(',').map(s => s.trim()).filter(Boolean) : [])`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['ai_object_count'] = function() {
+      return [`(__liveState().objects ? __liveState().objects.split(',').map(s => s.trim()).filter(Boolean).length : 0)`, javascript.Order.ATOMIC];
     };
     jsGen.forBlock['ai_object_custom'] = function(block) {
       const o = (block.getFieldValue('LABEL') || '').trim().toLowerCase();
@@ -446,6 +1271,24 @@
       const p = (block.getFieldValue('PHRASE') || '').toLowerCase();
       return [`(__liveState().voice.indexOf(${JSON.stringify(p)}) !== -1)`, javascript.Order.ATOMIC];
     };
+    jsGen.forBlock['ai_voice_whisper'] = function(block) {
+      const p = (block.getFieldValue('PHRASE') || '').toLowerCase();
+      return [`(__liveState().voice.indexOf(${JSON.stringify(p)}) !== -1)`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['ai_voice_keyword_cnn'] = function(block) {
+      const c = (block.getFieldValue('CMD') || 'forward').toLowerCase();
+      return [`(__liveState().voice.indexOf(${JSON.stringify(c)}) !== -1)`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['ai_voice_available_commands'] = function(block) {
+      const c = (block.getFieldValue('CMD') || 'forward').toLowerCase();
+      return [JSON.stringify(c), javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['ai_live_voice_text'] = function() {
+      return [`(__liveState().voice || '')`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['ai_voice_model_advantage_info'] = function() {
+      return '';
+    };
     jsGen.forBlock['sensor_ultrasonic_lt'] = function(block) {
       const cm = Number(block.getFieldValue('CM'));
       return [`(__liveState().s3Cm > 0 && __liveState().s3Cm < ${cm})`, javascript.Order.ATOMIC];
@@ -456,6 +1299,47 @@
       if (d === 'RIGHT') return [`(__liveState().rollDeg > 18)`, javascript.Order.ATOMIC];
       if (d === 'FWD') return [`(__liveState().pitchDeg < -18)`, javascript.Order.ATOMIC];
       return [`(__liveState().pitchDeg > 18)`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['mobile_imu_angle'] = function(block) {
+      const a = block.getFieldValue('AXIS');
+      if (a === 'ROLL') return [`Number((__liveState().rollDeg || 0).toFixed(1))`, javascript.Order.ATOMIC];
+      if (a === 'PITCH') return [`Number((__liveState().pitchDeg || 0).toFixed(1))`, javascript.Order.ATOMIC];
+      return [`Number((__liveState().azimuthDeg || 0).toFixed(1))`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['mobile_imu_accel_gyro'] = function(block) {
+      const m = block.getFieldValue('METRIC');
+      if (m === 'AX') return [`Number((__liveState().accelX || 0).toFixed(2))`, javascript.Order.ATOMIC];
+      if (m === 'AY') return [`Number((__liveState().accelY || 0).toFixed(2))`, javascript.Order.ATOMIC];
+      if (m === 'AZ') return [`Number((__liveState().accelZ || 0).toFixed(2))`, javascript.Order.ATOMIC];
+      if (m === 'GX') return [`Number((__liveState().gyroX || 0).toFixed(2))`, javascript.Order.ATOMIC];
+      if (m === 'GY') return [`Number((__liveState().gyroY || 0).toFixed(2))`, javascript.Order.ATOMIC];
+      if (m === 'GZ') return [`Number((__liveState().gyroZ || 0).toFixed(2))`, javascript.Order.ATOMIC];
+      return [`Number(Math.hypot(__liveState().accelX || 0, __liveState().accelY || 0, __liveState().accelZ || 0).toFixed(2))`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['mobile_phone_shaken'] = function() {
+      return [`(Math.hypot(__liveState().accelX || 0, __liveState().accelY || 0, __liveState().accelZ || 0) > 14)`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['mobile_mic_loud'] = function(block) {
+      const db = Number(block.getFieldValue('DB') ?? -18);
+      return [`(Number(__liveState().micDb ?? -60) > ${db})`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['mobile_mic_db'] = function() {
+      return [`Number((__liveState().micDb ?? -60).toFixed(1))`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['mobile_gps_has_fix'] = function() {
+      return [`Boolean(__liveState().gpsFix)`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['mobile_gps_value'] = function(block) {
+      const f = block.getFieldValue('FIELD');
+      if (f === 'LAT') return [`Number(__liveState().gpsLat || 0)`, javascript.Order.ATOMIC];
+      if (f === 'LON') return [`Number(__liveState().gpsLon || 0)`, javascript.Order.ATOMIC];
+      if (f === 'ALT') return [`Number((__liveState().gpsAlt || 0).toFixed(1))`, javascript.Order.ATOMIC];
+      return [`Number((__liveState().gpsSpeed || 0).toFixed(2))`, javascript.Order.ATOMIC];
+    };
+    jsGen.forBlock['mobile_battery_value'] = function(block) {
+      const f = block.getFieldValue('FIELD');
+      if (f === 'PCT') return [`Number(__liveState().batPct ?? 100)`, javascript.Order.ATOMIC];
+      return [`Number((__liveState().batTemp ?? 25).toFixed(1))`, javascript.Order.ATOMIC];
     };
     jsGen.forBlock['sensor_digital'] = function(block) {
       const p = block.getFieldValue('PIN');
@@ -498,15 +1382,18 @@
     const aiCategories = [
       {
         kind: 'category',
-        name: 'YOLO26 Object',
+        name: 'Object Detection',
         categorystyle: 'display_category',
         contents: [
           { kind: 'block', type: 'ai_object_detected' },
+          { kind: 'block', type: 'ai_yolov12_detected' },
+          { kind: 'block', type: 'ai_rfdetr_detected' },
           { kind: 'block', type: 'ai_object_custom' },
-          { kind: 'block', type: 'titan_motors' },
-          { kind: 'block', type: 'titan_servo' },
-          { kind: 'block', type: 'titan_led' },
-          { kind: 'block', type: 'titan_ai_wait_ms' }
+          { kind: 'block', type: 'ai_model_select_profile' },
+          { kind: 'block', type: 'ai_model_advantage_info' },
+          { kind: 'block', type: 'ai_model_available_objects' },
+          { kind: 'block', type: 'ai_live_detected_objects' },
+          { kind: 'block', type: 'ai_object_count' }
         ]
       },
       {
@@ -515,10 +1402,11 @@
         categorystyle: 'display_category',
         contents: [
           { kind: 'block', type: 'ai_hand_gesture' },
-          { kind: 'block', type: 'titan_motors' },
-          { kind: 'block', type: 'titan_servo' },
-          { kind: 'block', type: 'titan_led' },
-          { kind: 'block', type: 'titan_ai_wait_ms' }
+          { kind: 'block', type: 'ai_yolo_hand_gesture' },
+          { kind: 'block', type: 'ai_mobilenet_hand_gesture' },
+          { kind: 'block', type: 'ai_hand_model_advantage_info' },
+          { kind: 'block', type: 'ai_hand_available_gestures' },
+          { kind: 'block', type: 'ai_live_hand_gesture' }
         ]
       },
       {
@@ -527,11 +1415,12 @@
         categorystyle: 'display_category',
         contents: [
           { kind: 'block', type: 'ai_face_feature' },
+          { kind: 'block', type: 'ai_mediapipe_face_mesh' },
+          { kind: 'block', type: 'ai_ferplus_emotion' },
           { kind: 'block', type: 'ai_eye_detect' },
-          { kind: 'block', type: 'titan_servo' },
-          { kind: 'block', type: 'titan_led' },
-          { kind: 'block', type: 'titan_buzzer' },
-          { kind: 'block', type: 'titan_ai_wait_ms' }
+          { kind: 'block', type: 'ai_face_model_advantage_info' },
+          { kind: 'block', type: 'ai_face_available_states' },
+          { kind: 'block', type: 'ai_live_face_state' }
         ]
       },
       {
@@ -539,11 +1428,48 @@
         name: 'Trained Face AI',
         categorystyle: 'display_category',
         contents: [
-          { kind: 'block', type: 'ai_face_recognized' },
-          { kind: 'block', type: 'titan_led' },
-          { kind: 'block', type: 'titan_buzzer' },
-          { kind: 'block', type: 'titan_servo' },
-          { kind: 'block', type: 'titan_ai_wait_ms' }
+          { kind: 'block', type: 'ai_face_recognized' }
+        ]
+      },
+      {
+        kind: 'category',
+        name: 'Text / OCR AI',
+        categorystyle: 'display_category',
+        contents: [
+          { kind: 'block', type: 'ai_ocr_mlkit_contains' },
+          { kind: 'block', type: 'ai_ocr_paddle_contains' },
+          { kind: 'block', type: 'ai_ocr_trocr_contains' },
+          { kind: 'block', type: 'ai_ocr_sign_preset' },
+          { kind: 'block', type: 'ai_ocr_model_advantage_info' },
+          { kind: 'block', type: 'ai_ocr_available_signs' },
+          { kind: 'block', type: 'ai_live_ocr_text' }
+        ]
+      },
+      {
+        kind: 'category',
+        name: 'Color & Line AI',
+        categorystyle: 'display_category',
+        contents: [
+          { kind: 'block', type: 'ai_color_hsv_detected' },
+          { kind: 'block', type: 'ai_line_pid_position' },
+          { kind: 'block', type: 'ai_lanenet_path' },
+          { kind: 'block', type: 'ai_color_line_advantage_info' },
+          { kind: 'block', type: 'ai_color_available_list' },
+          { kind: 'block', type: 'ai_live_line_error' }
+        ]
+      },
+      {
+        kind: 'category',
+        name: 'QR & Tag AI',
+        categorystyle: 'display_category',
+        contents: [
+          { kind: 'block', type: 'ai_qr_mlkit_contains' },
+          { kind: 'block', type: 'ai_apriltag_contains' },
+          { kind: 'block', type: 'ai_wechat_qr_contains' },
+          { kind: 'block', type: 'ai_qr_command_preset' },
+          { kind: 'block', type: 'ai_qr_advantage_info' },
+          { kind: 'block', type: 'ai_qr_available_tags' },
+          { kind: 'block', type: 'ai_live_qr_text' }
         ]
       },
       {
@@ -560,22 +1486,69 @@
         name: 'Moonshine Voice',
         categorystyle: 'audio_category',
         contents: [
+          { kind: 'block', type: 'ai_voice_model_advantage_info' },
           { kind: 'block', type: 'ai_voice_command' },
-          { kind: 'block', type: 'titan_buzzer' },
-          { kind: 'block', type: 'sensor_phone_tilt' }
+          { kind: 'block', type: 'ai_voice_whisper' },
+          { kind: 'block', type: 'ai_voice_keyword_cnn' },
+          { kind: 'block', type: 'ai_voice_available_commands' },
+          { kind: 'block', type: 'ai_live_voice_text' }
+        ]
+      },
+      {
+        kind: 'category',
+        name: 'Mobile Sensors',
+        categorystyle: 'iot_category',
+        contents: [
+          { kind: 'block', type: 'sensor_phone_tilt' },
+          { kind: 'block', type: 'mobile_imu_angle' },
+          { kind: 'block', type: 'mobile_imu_accel_gyro' },
+          { kind: 'block', type: 'mobile_phone_shaken' },
+          { kind: 'block', type: 'mobile_mic_loud' },
+          { kind: 'block', type: 'mobile_mic_db' },
+          { kind: 'block', type: 'mobile_gps_has_fix' },
+          { kind: 'block', type: 'mobile_gps_value' },
+          { kind: 'block', type: 'mobile_battery_value' }
         ]
       }
     ];
 
-    const toolbox = (window.TITAN_TOOLBOX && Array.isArray(window.TITAN_TOOLBOX.contents))
-      ? {
-          kind: 'categoryToolbox',
-          contents: [
-            ...window.TITAN_TOOLBOX.contents,
-            ...aiCategories
-          ]
-        }
-      : { kind: 'categoryToolbox', contents: aiCategories };
+    const __CATEGORY_ORDER = [
+      'LOF TITAN',
+      'Loops',
+      'Logic',
+      'Timing',
+      'Object Detection',
+      'Finger & Hand AI',
+      'Face & Eye AI',
+      'Trained Face AI',
+      'Text / OCR AI',
+      'Color & Line AI',
+      'QR & Tag AI',
+      'Moonshine Voice',
+      'Cloud AI',
+      'Motors & Servos',
+      'Sensors',
+      'Mobile Sensors',
+      'Display',
+      'Audio',
+      'Math',
+      'Text',
+      'Lists',
+      'Variables',
+      'Functions',
+      'Machine',
+      'Files'
+    ];
+    const __rawCats = (window.TITAN_TOOLBOX && Array.isArray(window.TITAN_TOOLBOX.contents))
+      ? [...window.TITAN_TOOLBOX.contents, ...aiCategories]
+      : [...aiCategories];
+    const __filteredCats = __rawCats.filter(c => c && c.name !== 'IOT' && c.name !== 'Network and Internet');
+    __filteredCats.sort((a, b) => {
+      const ia = __CATEGORY_ORDER.indexOf(a.name);
+      const ib = __CATEGORY_ORDER.indexOf(b.name);
+      return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib);
+    });
+    const toolbox = { kind: 'categoryToolbox', contents: __filteredCats };
 
     const workspace = Blockly.inject('blocklyDiv', {
       toolbox: toolbox,
@@ -590,6 +1563,69 @@
     window.addEventListener('resize', () => Blockly.svgResize(workspace));
     setTimeout(() => Blockly.svgResize(workspace), 120);
 
+    window.refreshCustomModels = function() {
+      try {
+        if (!TitanAndroid || !TitanAndroid.getCustomModelsJson) return;
+        const data = JSON.parse(TitanAndroid.getCustomModelsJson() || '{}');
+        const objModels = Array.isArray(data.objectModels) ? data.objectModels : [];
+        const faceModels = Array.isArray(data.faceModels) ? data.faceModels : [];
+
+        const objCat = aiCategories.find(c => c.name === 'Object Detection');
+        const faceCat = aiCategories.find(c => c.name === 'Trained Face AI');
+
+        if (objCat) {
+          objCat.contents = objCat.contents.filter(item => !String(item.type || '').startsWith('custom_obj_'));
+          objModels.forEach(m => {
+            if (!m || !m.id || !Array.isArray(m.classes) || m.classes.length === 0) return;
+            const blockType = 'custom_obj_' + m.id;
+            const opts = m.classes.map(c => [String(c), String(c).toLowerCase()]);
+            Blockly.Blocks[blockType] = {
+              init: function() {
+                this.appendDummyInput()
+                  .appendField(m.name + ' (Custom) Object ==')
+                  .appendField(new Blockly.FieldDropdown(opts), 'OBJ');
+                this.setOutput(true, 'Boolean');
+                this.setStyle('display_blocks');
+                this.setTooltip('Custom trained Object Detection model "' + m.name + '" with classes: ' + m.classes.join(', '));
+              }
+            };
+            jsGen.forBlock[blockType] = function(block) {
+              const o = (block.getFieldValue('OBJ') || '').toLowerCase();
+              return [`((__liveState().objects || '').indexOf(${JSON.stringify(o)}) !== -1)`, javascript.Order.ATOMIC];
+            };
+            objCat.contents.splice(3, 0, { kind: 'block', type: blockType });
+          });
+        }
+
+        if (faceCat) {
+          faceCat.contents = faceCat.contents.filter(item => !String(item.type || '').startsWith('custom_face_'));
+          faceModels.forEach(m => {
+            if (!m || !m.id || !Array.isArray(m.classes) || m.classes.length === 0) return;
+            const blockType = 'custom_face_' + m.id;
+            const opts = m.classes.map(c => [String(c), String(c).toLowerCase()]);
+            Blockly.Blocks[blockType] = {
+              init: function() {
+                this.appendDummyInput()
+                  .appendField(m.name + ' (Custom) Face ==')
+                  .appendField(new Blockly.FieldDropdown(opts), 'NAME');
+                this.setOutput(true, 'Boolean');
+                this.setStyle('display_blocks');
+                this.setTooltip('Custom trained Face Recognition model "' + m.name + '" with people: ' + m.classes.join(', '));
+              }
+            };
+            jsGen.forBlock[blockType] = function(block) {
+              const n = (block.getFieldValue('NAME') || '').toLowerCase();
+              return [`(__liveState().person.toLowerCase() === ${JSON.stringify(n)})`, javascript.Order.ATOMIC];
+            };
+            faceCat.contents.unshift({ kind: 'block', type: blockType });
+          });
+        }
+
+        workspace.updateToolbox(toolbox);
+      } catch (e) {}
+    };
+    window.refreshCustomModels();
+
     // Build compact icon-only category rail to save mobile screen space
     (function buildIconRail() {
       const rail = document.getElementById('iconRail');
@@ -597,8 +1633,7 @@
       const icons = {
         'LOF TITAN': ['<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>', '#38BDF8'],
         'Sensors': ['<path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9z"/><circle cx="19" cy="19" r="2"/>', '#06B6D4'],
-        'Motors': ['<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>', '#A855F7'],
-        'IOT': ['<path d="M5 12.55a11 11 0 0 1 14.08 0M8.53 16.11a6 6 0 0 1 6.95 0M12 20h.01M1.42 9a16 16 0 0 1 21.16 0"/>', '#0EA5E9'],
+        'Motors & Servos': ['<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>', '#A855F7'],
         'Display': ['<rect x="2" y="7" width="20" height="14" rx="2"/><polyline points="17 2 12 7 7 2"/>', '#8B5CF6'],
         'Audio': ['<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14"/>', '#F59E0B'],
         'Logic': ['<line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/>', '#94A3B8'],
@@ -611,13 +1646,16 @@
         'Timing': ['<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/>', '#0284C7'],
         'Machine': ['<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>', '#6366F1'],
         'Files': ['<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>', '#3B82F6'],
-        'Network': ['<circle cx="12" cy="12" r="9"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>', '#2563EB'],
-        'YOLO26 Object': ['<path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><rect x="8" y="8" width="8" height="8" rx="1"/>', '#38BDF8'],
+        'Object Detection': ['<path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><rect x="8" y="8" width="8" height="8" rx="1"/>', '#38BDF8'],
         'Finger & Hand AI': ['<path d="M18 11V6a2 2 0 0 0-4 0v4M14 10V4a2 2 0 0 0-4 0v6M10 10.5V6a2 2 0 0 0-4 0v8l-1.3-1.3a2 2 0 0 0-2.8 2.8l4.5 4.5a4 4 0 0 0 2.8 1.2H15a4 4 0 0 0 4-4v-6a2 2 0 0 0-1-1z"/>', '#F59E0B'],
         'Face & Eye AI': ['<path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"/><circle cx="12" cy="12" r="3"/>', '#A855F7'],
         'Trained Face AI': ['<circle cx="12" cy="8" r="4"/><path d="M5 20c0-3.5 3.1-6 7-6s7 2.5 7 6"/>', '#EC4899'],
+        'Text / OCR AI': ['<path d="M4 7V4h16v3M9 20h6M12 4v16"/>', '#38BDF8'],
+        'Color & Line AI': ['<circle cx="8" cy="12" r="4"/><circle cx="16" cy="12" r="4"/>', '#F43F5E'],
+        'QR & Tag AI': ['<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM18 18h3v3h-3z"/>', '#14B8A6'],
         'Cloud AI': ['<path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/>', '#0EA5E9'],
-        'Moonshine Voice': ['<rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5M8 22h8"/>', '#22C55E']
+        'Moonshine Voice': ['<rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5M8 22h8"/>', '#22C55E'],
+        'Mobile Sensors': ['<rect x="6" y="2" width="12" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/><path d="M2 8l2 2-2 2M22 8l-2 2 2 2"/>', '#06B6D4']
       };
 
       const tb = workspace.getToolbox();
@@ -670,27 +1708,46 @@
     })();
 
     const defaultXml = `<xml xmlns="https://developers.google.com/blockly/xml">
-      <block type="controls_whileUntil" x="24" y="24">
-        <field name="MODE">WHILE</field>
-        <value name="BOOL"><block type="logic_boolean"><field name="BOOL">TRUE</field></block></value>
+      <block type="titan_start" x="24" y="24">
         <statement name="DO">
-          <block type="controls_if">
-            <value name="IF0"><block type="ai_hand_gesture"><field name="GESTURE">2 Fingers</field></block></value>
-            <statement name="DO0">
-              <block type="titan_led"><field name="COLOR">GREEN</field>
-                <next><block type="titan_buzzer"><field name="FREQ">1046</field><field name="MS">180</field>
-                  <next><block type="titan_servo"><field name="AXIS">PAN</field><field name="ANGLE">35</field>
-                    <next><block type="titan_motors"><field name="DIR">FWD</field><field name="SPEED">60</field></block></next>
-                  </block></next>
-                </block></next>
+          <block type="controls_whileUntil">
+            <field name="MODE">WHILE</field>
+            <value name="BOOL"><block type="logic_boolean"><field name="BOOL">TRUE</field></block></value>
+            <statement name="DO">
+              <block type="controls_if">
+                <value name="IF0"><block type="ai_hand_gesture"><field name="GESTURE">2 Fingers</field></block></value>
+                <statement name="DO0">
+                  <block type="titan_led"><field name="COLOR">GREEN</field>
+                    <next><block type="titan_buzzer"><field name="FREQ">1046</field><field name="MS">180</field>
+                      <next><block type="titan_servo"><field name="AXIS">PAN</field><field name="ANGLE">35</field>
+                        <next><block type="titan_motors"><field name="DIR">FWD</field><field name="SPEED">60</field></block></next>
+                      </block></next>
+                    </block></next>
+                  </block>
+                </statement>
+                <next><block type="titan_ai_wait_ms"><field name="MS">150</field></block></next>
               </block>
             </statement>
-            <next><block type="titan_ai_wait_ms"><field name="MS">150</field></block></next>
           </block>
         </statement>
       </block>
     </xml>`;
     Blockly.Xml.domToWorkspace(Blockly.utils.xml.textToDom(defaultXml), workspace);
+
+    let __suppressAutoSave = false;
+    let __autoSaveTimer = null;
+    workspace.addChangeListener(e => {
+      if (__suppressAutoSave || !e || e.isUiEvent) return;
+      if (e.type === Blockly.Events.VIEWPORT_CHANGE || e.type === Blockly.Events.SELECTED || e.type === Blockly.Events.TOOLBOX_ITEM_SELECT) return;
+      clearTimeout(__autoSaveTimer);
+      __autoSaveTimer = setTimeout(() => {
+        try {
+          if (TitanAndroid && TitanAndroid.autoSaveWorkspace) {
+            TitanAndroid.autoSaveWorkspace(window.exportWorkspaceJson());
+          }
+        } catch (err) {}
+      }, 600);
+    });
 
     let __running = false;
     let __ledState = { r: false, g: false };
@@ -756,40 +1813,271 @@
       });
     }
 
+    let __activeObjModel = 'YOLO26';
+    function __selectObjectModel(modelKey, confPct) {
+      if (__activeObjModel !== modelKey) {
+        __activeObjModel = modelKey;
+        const p = window.__OBJECT_MODEL_PROFILES[modelKey];
+        if (p && TitanAndroid.onStatus) {
+          TitanAndroid.onStatus(`Model: ${p.name} (${p.arch}) | Conf >= ${confPct}%`);
+        }
+      }
+    }
+    function __checkModelObject(modelKey, objName) {
+      if (__activeObjModel !== modelKey) {
+        __activeObjModel = modelKey;
+        const p = window.__OBJECT_MODEL_PROFILES[modelKey];
+        if (p && TitanAndroid.onStatus) {
+          TitanAndroid.onStatus(`Model: ${p.name} — ${p.arch}`);
+        }
+      }
+      return (__liveState().objects || '').indexOf(objName) !== -1;
+    }
+
+    let __activeHandModel = 'MEDIAPIPE';
+    function __checkHandGesture(modelKey, gestureLabel) {
+      if (__activeHandModel !== modelKey) {
+        __activeHandModel = modelKey;
+        const p = window.__HAND_MODEL_PROFILES[modelKey];
+        if (p && TitanAndroid.onStatus) {
+          TitanAndroid.onStatus(`Hand Model: ${p.name} — ${p.arch}`);
+        }
+      }
+      return (__liveState().gesture || '').indexOf(gestureLabel) !== -1;
+    }
+
+    let __activeFaceModel = 'MLKIT_FACE';
+    function __checkFaceFeature(modelKey, feature) {
+      if (__activeFaceModel !== modelKey) {
+        __activeFaceModel = modelKey;
+        const p = window.__FACE_MODEL_PROFILES[modelKey];
+        if (p && TitanAndroid.onStatus) {
+          TitanAndroid.onStatus(`Face Model: ${p.name} — ${p.arch}`);
+        }
+      }
+      const st = __liveState();
+      if (feature === 'FACE_DETECTED') return st.faceCount > 0;
+      if (feature === 'EYES_OPEN') return st.faceCount > 0 && (st.faceFeature || '').indexOf('Eyes Closed') === -1;
+      return (st.faceFeature || '').indexOf(feature) !== -1;
+    }
+
+    let __activeOcrModel = 'MLKIT_OCR';
+    function __checkOcrText(modelKey, needle) {
+      if (__activeOcrModel !== modelKey) {
+        __activeOcrModel = modelKey;
+        const p = window.__OCR_MODEL_PROFILES[modelKey];
+        if (p && TitanAndroid.onStatus) {
+          TitanAndroid.onStatus(`OCR Model: ${p.name} — ${p.arch}`);
+        }
+      }
+      if (!needle) return (__liveState().ocrText || '').length > 0;
+      return (__liveState().ocrText || '').indexOf(needle) !== -1;
+    }
+
+    let __activeColorModel = 'HSV_BLOB';
+    function __checkColorBlob(modelKey, color, pos) {
+      if (__activeColorModel !== modelKey) {
+        __activeColorModel = modelKey;
+        const p = window.__COLOR_LINE_PROFILES[modelKey];
+        if (p && TitanAndroid.onStatus) TitanAndroid.onStatus(`Color AI: ${p.name} — ${p.arch}`);
+      }
+      const st = __liveState();
+      if ((st.color || '') !== color) return false;
+      return pos === 'any' || (st.colorPos || '') === pos;
+    }
+    function __checkLinePos(modelKey, linePos) {
+      if (__activeColorModel !== modelKey) {
+        __activeColorModel = modelKey;
+        const p = window.__COLOR_LINE_PROFILES[modelKey];
+        if (p && TitanAndroid.onStatus) TitanAndroid.onStatus(`Line AI: ${p.name} — ${p.arch}`);
+      }
+      return (__liveState().linePos || '') === linePos;
+    }
+
+    let __activeQrModel = 'MLKIT_QR';
+    function __checkQrText(modelKey, needle) {
+      if (__activeQrModel !== modelKey) {
+        __activeQrModel = modelKey;
+        const p = window.__QR_MODEL_PROFILES[modelKey];
+        if (p && TitanAndroid.onStatus) TitanAndroid.onStatus(`QR Model: ${p.name} — ${p.arch}`);
+      }
+      if (!needle) return (__liveState().qrText || '').length > 0;
+      return (__liveState().qrText || '').indexOf(needle) !== -1;
+    }
+
+    function __getStartBlocks() {
+      return workspace.getTopBlocks(true).filter(b => b.type === 'titan_start');
+    }
+
+    function __getStartBlock() {
+      const starts = __getStartBlocks();
+      return starts.find(b => b.getDescendants(false).length > 1) || starts[0] || null;
+    }
+
     function __detectCameraAiCaps() {
+      const starts = __getStartBlocks();
+      if (starts.length === 0) return [];
       const caps = new Set();
-      const all = workspace.getAllBlocks(false);
-      for (const b of all) {
-        if (!b || !b.type) continue;
-        if (b.type === 'ai_hand_gesture') caps.add('GESTURE_RECOGNITION');
-        if (b.type === 'ai_object_detected' || b.type === 'ai_object_custom') caps.add('OBJECT_DETECTION');
-        if (b.type === 'ai_face_feature' || b.type === 'ai_eye_detect') {
-          caps.add('FACE_TRACKING');
-          caps.add('FACE_FEATURES');
+      const objModels = new Set();
+      const handModels = new Set();
+      const faceModels = new Set();
+      const ocrModels = new Set();
+      const colorModels = new Set();
+      const qrModels = new Set();
+      const objBlockTypes = new Set([
+        'ai_object_detected',
+        'ai_yolov12_detected',
+        'ai_rfdetr_detected',
+        'ai_object_custom',
+        'ai_live_detected_objects',
+        'ai_object_count',
+        'ai_model_select_profile'
+      ]);
+      for (const sb of starts) {
+        const insideStart = sb.getDescendants(false);
+        for (const b of insideStart) {
+          if (!b || !b.type) continue;
+          if (b.type === 'ai_hand_gesture') { caps.add('GESTURE_RECOGNITION'); handModels.add('MEDIAPIPE'); }
+          if (b.type === 'ai_yolo_hand_gesture') { caps.add('GESTURE_RECOGNITION'); handModels.add('YOLO_HAND_POSE'); }
+          if (b.type === 'ai_mobilenet_hand_gesture') { caps.add('GESTURE_RECOGNITION'); handModels.add('MOBILENET_GESTURE'); }
+          if (b.type === 'ai_live_hand_gesture') { caps.add('GESTURE_RECOGNITION'); }
+          if (objBlockTypes.has(b.type)) caps.add('OBJECT_DETECTION');
+          if (b.type.startsWith('custom_obj_')) {
+            caps.add('OBJECT_DETECTION');
+            caps.add('CUSTOM_OBJ_MODEL:' + b.type.substring(11));
+          }
+          if (b.type === 'ai_object_detected') objModels.add('YOLO26');
+          if (b.type === 'ai_yolov12_detected') objModels.add('YOLOV12');
+          if (b.type === 'ai_rfdetr_detected') objModels.add('RFDETR');
+          if (b.type === 'ai_model_select_profile') {
+            const m = b.getFieldValue('MODEL');
+            if (m) objModels.add(m);
+          }
+          if (b.type === 'ai_face_feature') { caps.add('FACE_TRACKING'); caps.add('FACE_FEATURES'); faceModels.add('MLKIT_FACE'); }
+          if (b.type === 'ai_mediapipe_face_mesh') { caps.add('FACE_TRACKING'); caps.add('FACE_FEATURES'); faceModels.add('MEDIAPIPE_MESH'); }
+          if (b.type === 'ai_ferplus_emotion') { caps.add('FACE_TRACKING'); caps.add('FACE_FEATURES'); faceModels.add('FERPLUS_CNN'); }
+          if (b.type === 'ai_eye_detect' || b.type === 'ai_live_face_state') {
+            caps.add('FACE_TRACKING');
+            caps.add('FACE_FEATURES');
+          }
+          if (b.type === 'ai_face_recognized') {
+            caps.add('FACE_TRACKING');
+            caps.add('FACE_RECOGNITION');
+          }
+          if (b.type === 'ai_ocr_mlkit_contains') { caps.add('TEXT_OCR'); ocrModels.add('MLKIT_OCR'); }
+          if (b.type === 'ai_ocr_paddle_contains') { caps.add('TEXT_OCR'); ocrModels.add('PADDLE_OCR'); }
+          if (b.type === 'ai_ocr_trocr_contains') { caps.add('TEXT_OCR'); ocrModels.add('TROCR'); }
+          if (b.type === 'ai_ocr_sign_preset' || b.type === 'ai_live_ocr_text') { caps.add('TEXT_OCR'); }
+          if (b.type === 'ai_color_hsv_detected') { caps.add('COLOR_LINE'); colorModels.add('HSV_BLOB'); }
+          if (b.type === 'ai_line_pid_position') { caps.add('COLOR_LINE'); colorModels.add('LINE_PID'); }
+          if (b.type === 'ai_lanenet_path') { caps.add('COLOR_LINE'); colorModels.add('LANENET'); }
+          if (b.type === 'ai_live_line_error') { caps.add('COLOR_LINE'); }
+          if (b.type === 'ai_qr_mlkit_contains') { caps.add('QR_TAG'); qrModels.add('MLKIT_QR'); }
+          if (b.type === 'ai_apriltag_contains') { caps.add('QR_TAG'); qrModels.add('APRILTAG'); }
+          if (b.type === 'ai_wechat_qr_contains') { caps.add('QR_TAG'); qrModels.add('WECHAT_QR'); }
+          if (b.type === 'ai_qr_command_preset' || b.type === 'ai_live_qr_text') { caps.add('QR_TAG'); }
+          if (b.type.startsWith('custom_face_')) {
+            caps.add('FACE_TRACKING');
+            caps.add('FACE_RECOGNITION');
+            caps.add('CUSTOM_FACE_MODEL:' + b.type.substring(12));
+          }
         }
-        if (b.type === 'ai_face_recognized') {
-          caps.add('FACE_TRACKING');
-          caps.add('FACE_RECOGNITION');
-        }
+      }
+      if (caps.has('OBJECT_DETECTION') && objModels.size > 0) {
+        caps.add('MODEL:' + Array.from(objModels).join('+'));
+      }
+      if (caps.has('GESTURE_RECOGNITION') && handModels.size > 0) {
+        caps.add('HAND_MODEL:' + Array.from(handModels).join('+'));
+      }
+      if (caps.has('FACE_FEATURES') && faceModels.size > 0) {
+        caps.add('FACE_MODEL:' + Array.from(faceModels).join('+'));
+      }
+      if (caps.has('TEXT_OCR') && ocrModels.size > 0) {
+        caps.add('OCR_MODEL:' + Array.from(ocrModels).join('+'));
+      }
+      if (caps.has('COLOR_LINE') && colorModels.size > 0) {
+        caps.add('COLOR_MODEL:' + Array.from(colorModels).join('+'));
+      }
+      if (caps.has('QR_TAG') && qrModels.size > 0) {
+        caps.add('QR_MODEL:' + Array.from(qrModels).join('+'));
       }
       return Array.from(caps);
     }
 
-    window.runWorkspaceProgram = async function() {
-      __running = true;
-      jsGen.init(workspace);
-      const topBlocks = workspace.getTopBlocks(true);
-      const startBlock = topBlocks.find(b => b.type === 'titan_start');
-      let code = startBlock ? jsGen.blockToCode(startBlock) : jsGen.workspaceToCode(workspace);
-      code = code.replace(/while\s*\(([^)]+)\)\s*\{/g, 'while ($1) { await __sleep(30);');
-      const camCaps = __detectCameraAiCaps();
-      if (camCaps.length > 0 && TitanAndroid.prepareCameraAi) {
-        TitanAndroid.prepareCameraAi(camCaps.join(','));
+    function __detectVoiceAiModels() {
+      const models = new Set();
+      let hasAnyVoice = false;
+      for (const sb of __getStartBlocks()) {
+        for (const b of sb.getDescendants(false)) {
+          if (!b || !b.type) continue;
+          if (b.type === 'ai_voice_command') { models.add('MOONSHINE_TINY'); hasAnyVoice = true; }
+          else if (b.type === 'ai_voice_whisper') { models.add('WHISPER_TINY'); hasAnyVoice = true; }
+          else if (b.type === 'ai_voice_keyword_cnn') { models.add('KEYWORD_CNN'); hasAnyVoice = true; }
+          else if (b.type === 'ai_voice_available_commands' || b.type === 'ai_live_voice_text') { hasAnyVoice = true; }
+        }
       }
+      if (hasAnyVoice && models.size === 0) models.add('MOONSHINE_TINY');
+      return Array.from(models);
+    }
+
+    window.runWorkspaceProgram = async function() {
+      const starts = __getStartBlocks();
+      if (starts.length === 0) {
+        __running = false;
+        if (TitanAndroid.closeCameraAi) TitanAndroid.closeCameraAi();
+        if (TitanAndroid.closeVoiceAi) TitanAndroid.closeVoiceAi();
+        TitanAndroid.onStatus('Error: Place blocks inside TITAN Start block');
+        return;
+      }
+      __running = true;
       try {
-        TitanAndroid.onStatus('Running on Mobile -> Titan...');
-        const fn = new Function('return (async function() {\n' + code + '\n})()');
-        await fn();
+        if (TitanAndroid && TitanAndroid.autoSaveWorkspace) {
+          TitanAndroid.autoSaveWorkspace(window.exportWorkspaceJson());
+        }
+      } catch (e) {}
+      try {
+        const camCaps = __detectCameraAiCaps();
+        if (camCaps.length > 0 && TitanAndroid.prepareCameraAi) {
+          TitanAndroid.prepareCameraAi(camCaps.join(','));
+        } else {
+          if (TitanAndroid.closeCameraAi) TitanAndroid.closeCameraAi();
+          const anyCamOutside = workspace.getAllBlocks(false).some(b =>
+            b && b.type && !b.type.startsWith('ai_voice_') && b.type !== 'ai_live_voice_text' &&
+            (b.type.startsWith('ai_') || b.type.startsWith('custom_obj_') || b.type.startsWith('custom_face_'))
+          );
+          if (anyCamOutside) {
+            TitanAndroid.onStatus('Note: Move camera blocks inside TITAN Start');
+          }
+        }
+        const voiceModels = __detectVoiceAiModels();
+        if (voiceModels.length > 0 && TitanAndroid.prepareVoiceAi) {
+          TitanAndroid.prepareVoiceAi(voiceModels.join(','));
+        } else if (TitanAndroid.closeVoiceAi) {
+          TitanAndroid.closeVoiceAi();
+        }
+        jsGen.init(workspace);
+        const startCodes = starts.map(sb => {
+          let c = jsGen.blockToCode(sb) || '';
+          c = c.replace(/while\s*\([^\n]*\)\s*\{/g, '$& await __sleep(30);');
+          return c;
+        }).filter(c => c.trim().length > 0);
+        const defsPrefix = jsGen.finish('');
+        if (startCodes.length === 0) {
+          TitanAndroid.onStatus('Error: Snap blocks inside TITAN Start');
+          return;
+        }
+        const statusMsg = camCaps.length > 0 && voiceModels.length > 0
+          ? ('Running Camera + Voice AI (' + voiceModels.join(', ') + ')')
+          : camCaps.length > 0
+            ? ('Running Camera AI (' + camCaps.join(', ') + ')')
+            : voiceModels.length > 0
+              ? ('Running Voice AI (' + voiceModels.join(', ') + ')')
+              : 'Running on Mobile -> Titan...';
+        TitanAndroid.onStatus(statusMsg);
+        await Promise.all(startCodes.map(c => {
+          const fn = new Function('return (async function() {\n' + defsPrefix + '\n' + c + '\n})()');
+          return fn();
+        }));
         if (__running) TitanAndroid.onStatus('Finished');
       } catch (e) {
         if (e !== 'STOPPED') TitanAndroid.onStatus('Error: ' + e);
@@ -805,6 +2093,9 @@
       if (TitanAndroid.closeCameraAi) {
         TitanAndroid.closeCameraAi();
       }
+      if (TitanAndroid.closeVoiceAi) {
+        TitanAndroid.closeVoiceAi();
+      }
       TitanAndroid.onStatus('Stopped');
     };
 
@@ -813,23 +2104,40 @@
     };
 
     window.loadWorkspaceJson = function(jsonStr) {
+      __suppressAutoSave = true;
       try {
         Blockly.serialization.workspaces.load(JSON.parse(jsonStr), workspace);
+        if (!__getStartBlock()) {
+          const existingTops = workspace.getTopBlocks(true).filter(b => b.previousConnection && !b.outputConnection);
+          const startBlk = workspace.newBlock('titan_start');
+          startBlk.initSvg();
+          startBlk.render();
+          startBlk.moveBy(24, 24);
+          if (existingTops.length > 0 && startBlk.getInput('DO') && startBlk.getInput('DO').connection) {
+            try {
+              startBlk.getInput('DO').connection.connect(existingTops[0].previousConnection);
+            } catch (err) {}
+          }
+        }
       } catch (e) {}
+      setTimeout(() => { __suppressAutoSave = false; }, 100);
     };
 
     window.loadPresetById = function(presetId) {
       const presets = {
         'premade_2finger_bot': defaultXml,
-        'premade_smile_guard': `<xml xmlns="https://developers.google.com/blockly/xml"><block type="controls_whileUntil" x="24" y="24"><field name="MODE">WHILE</field><value name="BOOL"><block type="logic_boolean"><field name="BOOL">TRUE</field></block></value><statement name="DO"><block type="controls_if"><value name="IF0"><block type="ai_face_feature"><field name="FEATURE">Smiling</field></block></value><statement name="DO0"><block type="titan_led"><field name="COLOR">CYAN</field><next><block type="titan_buzzer"><field name="FREQ">1318</field><field name="MS">150</field><next><block type="titan_servo"><field name="AXIS">TILT</field><field name="ANGLE">20</field></block></next></block></next></block></statement><next><block type="titan_ai_wait_ms"><field name="MS">150</field></block></next></block></statement></block></xml>`,
-        'premade_voice_rover': `<xml xmlns="https://developers.google.com/blockly/xml"><block type="controls_whileUntil" x="24" y="24"><field name="MODE">WHILE</field><value name="BOOL"><block type="logic_boolean"><field name="BOOL">TRUE</field></block></value><statement name="DO"><block type="controls_if"><value name="IF0"><block type="ai_voice_command"><field name="PHRASE">forward</field></block></value><statement name="DO0"><block type="titan_motors"><field name="DIR">FWD</field><field name="SPEED">60</field><next><block type="titan_led"><field name="COLOR">GREEN</field></block></next></block></statement><next><block type="controls_if"><value name="IF0"><block type="ai_voice_command"><field name="PHRASE">stop</field></block></value><statement name="DO0"><block type="titan_motors"><field name="DIR">STOP</field><field name="SPEED">0</field><next><block type="titan_led"><field name="COLOR">RED</field></block></next></block></statement><next><block type="titan_ai_wait_ms"><field name="MS">150</field></block></next></block></next></block></statement></block></xml>`,
-        'premade_teachable_greeter': `<xml xmlns="https://developers.google.com/blockly/xml"><block type="controls_whileUntil" x="24" y="24"><field name="MODE">WHILE</field><value name="BOOL"><block type="logic_boolean"><field name="BOOL">TRUE</field></block></value><statement name="DO"><block type="controls_if"><value name="IF0"><block type="ai_face_recognized"><field name="NAME">ANY</field></block></value><statement name="DO0"><block type="titan_led"><field name="COLOR">GOLD</field><next><block type="titan_buzzer"><field name="FREQ">1568</field><field name="MS">180</field><next><block type="titan_servo"><field name="AXIS">PAN</field><field name="ANGLE">25</field></block></next></block></next></block></statement><next><block type="titan_ai_wait_ms"><field name="MS">200</field></block></next></block></statement></block></xml>`,
-        'premade_object_finder': `<xml xmlns="https://developers.google.com/blockly/xml"><block type="controls_whileUntil" x="24" y="24"><field name="MODE">WHILE</field><value name="BOOL"><block type="logic_boolean"><field name="BOOL">TRUE</field></block></value><statement name="DO"><block type="controls_if"><value name="IF0"><block type="ai_object_detected"><field name="OBJ">bottle</field></block></value><statement name="DO0"><block type="titan_led"><field name="COLOR">CYAN</field><next><block type="titan_buzzer"><field name="FREQ">1174</field><field name="MS">180</field><next><block type="titan_servo"><field name="AXIS">PAN</field><field name="ANGLE">30</field></block></next></block></next></block></statement><next><block type="titan_ai_wait_ms"><field name="MS">150</field></block></next></block></statement></block></xml>`,
-        'premade_tilt_imu': `<xml xmlns="https://developers.google.com/blockly/xml"><block type="controls_whileUntil" x="24" y="24"><field name="MODE">WHILE</field><value name="BOOL"><block type="logic_boolean"><field name="BOOL">TRUE</field></block></value><statement name="DO"><block type="controls_if"><value name="IF0"><block type="sensor_phone_tilt"><field name="DIR">LEFT</field></block></value><statement name="DO0"><block type="titan_motors"><field name="DIR">LEFT</field><field name="SPEED">45</field><next><block type="titan_servo"><field name="AXIS">PAN</field><field name="ANGLE">-35</field></block></next></block></statement><next><block type="controls_if"><value name="IF0"><block type="sensor_phone_tilt"><field name="DIR">RIGHT</field></block></value><statement name="DO0"><block type="titan_motors"><field name="DIR">RIGHT</field><field name="SPEED">45</field><next><block type="titan_servo"><field name="AXIS">PAN</field><field name="ANGLE">35</field></block></next></block></statement><next><block type="titan_ai_wait_ms"><field name="MS">150</field></block></next></block></next></block></statement></block></xml>`
+        'premade_smile_guard': `<xml xmlns="https://developers.google.com/blockly/xml"><block type="titan_start" x="24" y="24"><statement name="DO"><block type="controls_whileUntil"><field name="MODE">WHILE</field><value name="BOOL"><block type="logic_boolean"><field name="BOOL">TRUE</field></block></value><statement name="DO"><block type="controls_if"><value name="IF0"><block type="ai_face_feature"><field name="FEATURE">Smiling</field></block></value><statement name="DO0"><block type="titan_led"><field name="COLOR">CYAN</field><next><block type="titan_buzzer"><field name="FREQ">1318</field><field name="MS">150</field><next><block type="titan_servo"><field name="AXIS">TILT</field><field name="ANGLE">20</field></block></next></block></next></block></statement><next><block type="titan_ai_wait_ms"><field name="MS">150</field></block></next></block></statement></block></statement></block></xml>`,
+        'premade_voice_rover': `<xml xmlns="https://developers.google.com/blockly/xml"><block type="titan_start" x="24" y="24"><statement name="DO"><block type="controls_whileUntil"><field name="MODE">WHILE</field><value name="BOOL"><block type="logic_boolean"><field name="BOOL">TRUE</field></block></value><statement name="DO"><block type="controls_if"><value name="IF0"><block type="ai_voice_command"><field name="PHRASE">forward</field></block></value><statement name="DO0"><block type="titan_motors"><field name="DIR">FWD</field><field name="SPEED">60</field><next><block type="titan_led"><field name="COLOR">GREEN</field></block></next></block></statement><next><block type="controls_if"><value name="IF0"><block type="ai_voice_command"><field name="PHRASE">stop</field></block></value><statement name="DO0"><block type="titan_motors"><field name="DIR">STOP</field><field name="SPEED">0</field><next><block type="titan_led"><field name="COLOR">RED</field></block></next></block></statement><next><block type="titan_ai_wait_ms"><field name="MS">150</field></block></next></block></next></block></statement></block></statement></block></xml>`,
+        'premade_teachable_greeter': `<xml xmlns="https://developers.google.com/blockly/xml"><block type="titan_start" x="24" y="24"><statement name="DO"><block type="controls_whileUntil"><field name="MODE">WHILE</field><value name="BOOL"><block type="logic_boolean"><field name="BOOL">TRUE</field></block></value><statement name="DO"><block type="controls_if"><value name="IF0"><block type="ai_face_recognized"><field name="NAME">ANY</field></block></value><statement name="DO0"><block type="titan_led"><field name="COLOR">GOLD</field><next><block type="titan_buzzer"><field name="FREQ">1568</field><field name="MS">180</field><next><block type="titan_servo"><field name="AXIS">PAN</field><field name="ANGLE">25</field></block></next></block></next></block></statement><next><block type="titan_ai_wait_ms"><field name="MS">200</field></block></next></block></statement></block></statement></block></xml>`,
+        'premade_object_finder': `<xml xmlns="https://developers.google.com/blockly/xml"><block type="titan_start" x="24" y="24"><statement name="DO"><block type="controls_whileUntil"><field name="MODE">WHILE</field><value name="BOOL"><block type="logic_boolean"><field name="BOOL">TRUE</field></block></value><statement name="DO"><block type="controls_if"><value name="IF0"><block type="ai_object_detected"><field name="OBJ">bottle</field></block></value><statement name="DO0"><block type="titan_led"><field name="COLOR">CYAN</field><next><block type="titan_buzzer"><field name="FREQ">1174</field><field name="MS">180</field><next><block type="titan_servo"><field name="AXIS">PAN</field><field name="ANGLE">30</field></block></next></block></next></block></statement><next><block type="titan_ai_wait_ms"><field name="MS">150</field></block></next></block></statement></block></statement></block></xml>`,
+        'premade_multi_model_ai': `<xml xmlns="https://developers.google.com/blockly/xml"><block type="titan_start" x="24" y="24"><statement name="DO"><block type="controls_whileUntil"><field name="MODE">WHILE</field><value name="BOOL"><block type="logic_boolean"><field name="BOOL">TRUE</field></block></value><statement name="DO"><block type="controls_if"><value name="IF0"><block type="ai_rfdetr_detected"><field name="OBJ">bottle</field></block></value><statement name="DO0"><block type="titan_led"><field name="COLOR">CYAN</field><next><block type="titan_buzzer"><field name="FREQ">1318</field><field name="MS">150</field></block></next></block></statement><next><block type="controls_if"><value name="IF0"><block type="ai_yolov12_detected"><field name="OBJ">cup</field></block></value><statement name="DO0"><block type="titan_led"><field name="COLOR">GREEN</field><next><block type="titan_servo"><field name="AXIS">PAN</field><field name="ANGLE">25</field></block></next></block></statement><next><block type="titan_ai_wait_ms"><field name="MS">150</field></block></next></block></next></block></statement></block></statement></block></xml>`,
+        'premade_tilt_imu': `<xml xmlns="https://developers.google.com/blockly/xml"><block type="titan_start" x="24" y="24"><statement name="DO"><block type="controls_whileUntil"><field name="MODE">WHILE</field><value name="BOOL"><block type="logic_boolean"><field name="BOOL">TRUE</field></block></value><statement name="DO"><block type="controls_if"><value name="IF0"><block type="sensor_phone_tilt"><field name="DIR">LEFT</field></block></value><statement name="DO0"><block type="titan_motors"><field name="DIR">LEFT</field><field name="SPEED">45</field><next><block type="titan_servo"><field name="AXIS">PAN</field><field name="ANGLE">-35</field></block></next></block></statement><next><block type="controls_if"><value name="IF0"><block type="sensor_phone_tilt"><field name="DIR">RIGHT</field></block></value><statement name="DO0"><block type="titan_motors"><field name="DIR">RIGHT</field><field name="SPEED">45</field><next><block type="titan_servo"><field name="AXIS">PAN</field><field name="ANGLE">35</field></block></next></block></statement><next><block type="titan_ai_wait_ms"><field name="MS">150</field></block></next></block></next></block></statement></block></statement></block></xml>`
       };
       const xml = presets[presetId] || defaultXml;
+      __suppressAutoSave = true;
       workspace.clear();
       Blockly.Xml.domToWorkspace(Blockly.utils.xml.textToDom(xml), workspace);
+      setTimeout(() => { __suppressAutoSave = false; }, 100);
     };
   </script>
 </body>

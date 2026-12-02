@@ -23,6 +23,8 @@ import com.titanrover.ai.ai_engine.depth.MultiLensDepthEngine
 import com.titanrover.ai.ai_engine.projects.MultiFunctionVisionProject
 import com.titanrover.ai.ai_engine.projects.StereoFocusDepthProject
 import com.titanrover.ai.ai_engine.projects.TargetTrackingProject
+import com.titanrover.ai.ai_engine.teachable.SavedObjectModel
+import com.titanrover.ai.ai_engine.teachable.TeachableObjectSnapshot
 import com.titanrover.ai.blockly.BlocklyEngine
 import com.titanrover.ai.blockly.BlocklyProgram
 import com.titanrover.ai.blockly.PremadeBlocklyProjects
@@ -62,6 +64,8 @@ class DashboardViewModel(private val app: TitanRoverApp) : ViewModel() {
     val watchdogStatus: StateFlow<WatchdogStatus> = app.usbBridge.watchdogStatus
     val estopEngaged: StateFlow<Boolean> = app.usbBridge.estopEngaged
     val servoClampedWarning: StateFlow<Boolean> = app.usbBridge.servoClampedWarning
+    val bleDevices: StateFlow<List<com.titanrover.ai.core.usb_bridge.BleScannedDevice>> = app.usbBridge.bleDevices
+    val isBleScanning: StateFlow<Boolean> = app.usbBridge.isBleScanning
 
     val phoneSensors: StateFlow<PhoneSensorFrame> = app.mobileSensors.sensorFrame
     val overlayState: StateFlow<VisionOverlayState> = app.projectRunner.overlayState
@@ -82,15 +86,26 @@ class DashboardViewModel(private val app: TitanRoverApp) : ViewModel() {
     private val _trainerStatus = MutableStateFlow("")
     val trainerStatus: StateFlow<String> = _trainerStatus.asStateFlow()
 
+    val teachableObjectSnapshot: StateFlow<TeachableObjectSnapshot> = app.teachableObjectStore.snapshot
+    val savedObjectModels: StateFlow<List<SavedObjectModel>> = app.teachableObjectStore.savedModels
+    val objectTrainingProgress: StateFlow<TrainingProgress> = app.teachableObjectStore.trainingProgress
+
+    private val _objectTrainerStatus = MutableStateFlow("")
+    val objectTrainerStatus: StateFlow<String> = _objectTrainerStatus.asStateFlow()
+
     private val _servoAxesConfig = MutableStateFlow(ServoAxesConfig())
     val servoAxesConfig: StateFlow<ServoAxesConfig> = _servoAxesConfig.asStateFlow()
 
     val savedBlocklyPrograms: StateFlow<List<BlocklyProgram>> = app.blocklyLibraryStore.savedPrograms
-    private val _editingBlocklyProgram = MutableStateFlow(PremadeBlocklyProjects.all.first())
+    private val _editingBlocklyProgram = MutableStateFlow(
+        app.blocklyLibraryStore.savedPrograms.value.lastOrNull { !it.workspaceJson.isNullOrBlank() }
+            ?: PremadeBlocklyProjects.all.first()
+    )
     val editingBlocklyProgram: StateFlow<BlocklyProgram> = _editingBlocklyProgram.asStateFlow()
 
     val isVoiceListening: StateFlow<Boolean> = app.voiceCommandService.isListening
     val lastVoiceCommand: StateFlow<String> = app.voiceCommandService.lastCommand
+    val voiceLiveLevel: StateFlow<Float> = app.voiceCommandService.liveLevel
     val teachableVoiceSnapshot: StateFlow<TeachableVoiceSnapshot> = app.teachableVoiceStore.snapshot
     val voiceTrainingProgress: StateFlow<TrainingProgress> = app.teachableVoiceStore.trainingProgress
 
@@ -110,11 +125,15 @@ class DashboardViewModel(private val app: TitanRoverApp) : ViewModel() {
     private val _webBlocklyRunning = MutableStateFlow(false)
     private val _webBlocklyStatus = MutableStateFlow("Blockly Ready")
     private val _showBlocklyCameraPopup = MutableStateFlow(false)
+    private val _showBlocklyVoicePopup = MutableStateFlow(false)
+    private val _activeBlocklyVoiceModel = MutableStateFlow("Moonshine Tiny")
 
     val isBlocklyRunning: StateFlow<Boolean> = _webBlocklyRunning.asStateFlow()
     val runningBlocklyName: StateFlow<String?> = blocklyEngine.runningProgramName
     val blocklyExecutionLog: StateFlow<String> = _webBlocklyStatus.asStateFlow()
     val showBlocklyCameraPopup: StateFlow<Boolean> = _showBlocklyCameraPopup.asStateFlow()
+    val showBlocklyVoicePopup: StateFlow<Boolean> = _showBlocklyVoicePopup.asStateFlow()
+    val activeBlocklyVoiceModel: StateFlow<String> = _activeBlocklyVoiceModel.asStateFlow()
 
     private val _replHistory = MutableStateFlow<List<ReplOutput>>(emptyList())
     val replHistory: StateFlow<List<ReplOutput>> = _replHistory.asStateFlow()
@@ -160,6 +179,9 @@ class DashboardViewModel(private val app: TitanRoverApp) : ViewModel() {
     val assistantMessages: StateFlow<List<AssistantMessage>> = assistantBrain.messages
     val assistantTtsEnabled: StateFlow<Boolean> = assistantBrain.ttsEnabled
     val cloudLlmConfig: StateFlow<CloudLlmConfig> = assistantBrain.cloudConfig
+    val localLlmStatus: StateFlow<com.titanrover.ai.ai_engine.agent.LocalLlmStatus> = assistantBrain.localLlmStatus
+
+    fun downloadLocalLlm() = assistantBrain.downloadLocalLlm()
 
     val imageAnalyzer: ImageAnalysis.Analyzer get() = app.projectRunner.imageAnalyzer
     val analysisExecutor: ExecutorService get() = app.projectRunner.analysisExecutor
@@ -196,6 +218,9 @@ class DashboardViewModel(private val app: TitanRoverApp) : ViewModel() {
     fun connectUsb() = app.usbBridge.connectUsb()
     fun disconnectUsb() = app.usbBridge.disconnectUsb()
     fun connectBle() = app.usbBridge.connectBle()
+    fun startBleScan() = app.usbBridge.startBleScan()
+    fun stopBleScan() = app.usbBridge.stopBleScan()
+    fun connectBleDevice(address: String) = app.usbBridge.connectBleDevice(address)
     fun disconnectBle() = app.usbBridge.disconnectBle()
     fun toggleMockMode(enabled: Boolean) = app.usbBridge.setMockMode(enabled)
 
@@ -256,7 +281,13 @@ class DashboardViewModel(private val app: TitanRoverApp) : ViewModel() {
             app.voiceCommandService.stopListening()
         }
         app.projectRunner.startProject(
-            MultiFunctionVisionProject(model, caps, app.teachableFaceStore, app.yolo26Detector)
+            MultiFunctionVisionProject(
+                model = model,
+                activeCapabilities = caps,
+                teachableFaceStore = app.teachableFaceStore,
+                yolo26Detector = app.yolo26Detector,
+                teachableObjectStore = app.teachableObjectStore
+            )
         )
     }
 
@@ -385,6 +416,159 @@ class DashboardViewModel(private val app: TitanRoverApp) : ViewModel() {
         app.externalModelManager.deleteModel(id)
     }
 
+    // ================= TEACHABLE OBJECT DETECTION TRAINER =================
+    fun addObjectClass(name: String) {
+        app.teachableObjectStore.addClass(name)
+        _objectTrainerStatus.value = "Added object class '$name'"
+    }
+
+    fun removeObjectClass(classId: String) {
+        app.teachableObjectStore.removeClass(classId)
+    }
+
+    fun captureObjectFromCamera(classId: String) {
+        viewModelScope.launch {
+            _objectTrainerStatus.value = "Capturing camera frame..."
+            app.projectRunner.requestImmediateSnapshot()
+            delay(250L)
+            val bytes = app.projectRunner.latestJpegFrame.value
+            if (bytes == null) {
+                _objectTrainerStatus.value = "No camera frame ready yet"
+                return@launch
+            }
+            val bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            if (bmp == null) {
+                _objectTrainerStatus.value = "Failed to decode camera frame"
+                return@launch
+            }
+            try {
+                val res = app.teachableObjectStore.addSampleFromBitmap(classId, bmp)
+                _objectTrainerStatus.value = res.fold(
+                    onSuccess = { cnt -> "Captured object sample ($cnt total)" },
+                    onFailure = { "Capture failed: ${it.message}" }
+                )
+            } finally {
+                bmp.recycle()
+            }
+        }
+    }
+
+    fun uploadObjectPhotos(classId: String, uris: List<Uri>) {
+        viewModelScope.launch {
+            _objectTrainerStatus.value = "Processing ${uris.size} uploaded object photo(s)..."
+            var added = 0
+            var skipped = 0
+            for (uri in uris) {
+                val bmp = try {
+                    app.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) }
+                } catch (_: Exception) { null }
+                if (bmp != null) {
+                    app.teachableObjectStore.addSampleFromBitmap(classId, bmp)
+                    bmp.recycle()
+                    added++
+                } else {
+                    skipped++
+                }
+            }
+            _objectTrainerStatus.value = "Uploaded: $added object sample(s) added, $skipped skipped"
+        }
+    }
+
+    fun trainTeachableObjectModel(epochs: Int = 60, learningRate: Float = 0.35f) {
+        viewModelScope.launch {
+            _objectTrainerStatus.value = "Training custom object classifier ($epochs epochs)..."
+            val res = app.teachableObjectStore.trainModel(epochs = epochs, learningRate = learningRate)
+            _objectTrainerStatus.value = res.fold(
+                onSuccess = { it },
+                onFailure = { "Train failed: ${it.message}" }
+            )
+        }
+    }
+
+    fun runTeachableObjectLiveRecognition() {
+        val base = aiModels.firstOrNull { it.id == "object_detect" } ?: aiModels.first()
+        val customModel = base.copy(name = "Custom Trained Object Model")
+        _selectedAiModel.value = customModel
+        _enabledCapabilities.value = setOf(AiCapability.OBJECT_DETECTION)
+        app.projectRunner.startProject(
+            MultiFunctionVisionProject(
+                model = customModel,
+                activeCapabilities = setOf(AiCapability.OBJECT_DETECTION),
+                teachableFaceStore = app.teachableFaceStore,
+                yolo26Detector = app.yolo26Detector,
+                teachableObjectStore = app.teachableObjectStore,
+                useCustomObjectModelOnly = true
+            )
+        )
+    }
+
+    fun saveTrainedObjectModelAs(name: String) {
+        val res = app.teachableObjectStore.saveTrainedModelAs(name)
+        _objectTrainerStatus.value = res.fold(
+            onSuccess = { "Saved '${it.name}' — now available in Blockly!" },
+            onFailure = { "Save failed: ${it.message}" }
+        )
+    }
+
+    fun loadSavedObjectModel(modelId: String) {
+        if (app.teachableObjectStore.loadSavedModel(modelId)) {
+            val m = app.teachableObjectStore.savedModels.value.firstOrNull { it.id == modelId }
+            _objectTrainerStatus.value = "Loaded '${m?.name ?: modelId}'"
+            runTeachableObjectLiveRecognition()
+        }
+    }
+
+    fun deleteSavedObjectModel(modelId: String) {
+        app.teachableObjectStore.deleteSavedModel(modelId)
+    }
+
+    fun downloadObjectModelToStorage(customName: String, modelId: String? = null) {
+        val res = app.teachableObjectStore.downloadToLocalStorage(customName, modelId)
+        _objectTrainerStatus.value = res.fold(
+            onSuccess = { it },
+            onFailure = { "Download failed: ${it.message}" }
+        )
+    }
+
+    fun exportObjectModelToUri(uri: Uri, modelId: String? = null) {
+        val res = app.teachableObjectStore.exportToUri(uri, modelId)
+        _objectTrainerStatus.value = res.fold(
+            onSuccess = { it },
+            onFailure = { "Export failed: ${it.message}" }
+        )
+    }
+
+    fun getCustomModelsJson(): String {
+        val objArr = org.json.JSONArray()
+        for (m in app.teachableObjectStore.savedModels.value) {
+            val classes = org.json.JSONArray()
+            m.snapshot.classes.filter { it.centroid.isNotEmpty() }.forEach { classes.put(it.name) }
+            if (classes.length() > 0) {
+                objArr.put(org.json.JSONObject().apply {
+                    put("id", m.id)
+                    put("name", m.name)
+                    put("classes", classes)
+                })
+            }
+        }
+        val faceArr = org.json.JSONArray()
+        for (m in app.teachableFaceStore.savedModels.value) {
+            val classes = org.json.JSONArray()
+            m.snapshot.classes.filter { it.centroid.isNotEmpty() }.forEach { classes.put(it.name) }
+            if (classes.length() > 0) {
+                faceArr.put(org.json.JSONObject().apply {
+                    put("id", m.id)
+                    put("name", m.name)
+                    put("classes", classes)
+                })
+            }
+        }
+        return org.json.JSONObject().apply {
+            put("objectModels", objArr)
+            put("faceModels", faceArr)
+        }.toString()
+    }
+
     fun updateEditingBlocklyProgram(program: BlocklyProgram) {
         _editingBlocklyProgram.value = program
     }
@@ -406,20 +590,26 @@ class DashboardViewModel(private val app: TitanRoverApp) : ViewModel() {
 
     fun stopBlocklyProgram() = blocklyEngine.stopProgram()
 
+    fun autoSaveBlocklyWorkspace(workspaceJson: String) {
+        if (workspaceJson.isBlank()) return
+        val cur = _editingBlocklyProgram.value
+        val targetId = if (cur.isPremade) "autosave_${cur.id}" else cur.id
+        val saved = cur.copy(id = targetId, isPremade = false, workspaceJson = workspaceJson)
+        _editingBlocklyProgram.value = saved
+        app.blocklyLibraryStore.saveProgram(saved)
+    }
+
     fun saveBlocklyToLibrary(workspaceJson: String? = null) {
         val cur = _editingBlocklyProgram.value
         val customId = if (cur.isPremade) "custom_${System.currentTimeMillis()}" else cur.id
-        app.blocklyLibraryStore.saveProgram(
-            cur.copy(id = customId, isPremade = false, workspaceJson = workspaceJson ?: cur.workspaceJson)
-        )
+        val saved = cur.copy(id = customId, isPremade = false, workspaceJson = workspaceJson ?: cur.workspaceJson)
+        _editingBlocklyProgram.value = saved
+        app.blocklyLibraryStore.saveProgram(saved)
         _webBlocklyStatus.value = "Saved '${cur.name}' to Library"
     }
 
     fun setWebBlocklyRunning(running: Boolean) {
         _webBlocklyRunning.value = running
-        if (running && activeProject.value == null) {
-            launchSelectedAiModel()
-        }
     }
 
     fun updateWebBlocklyStatus(msg: String) {
@@ -446,20 +636,119 @@ class DashboardViewModel(private val app: TitanRoverApp) : ViewModel() {
     }
 
     fun startBlocklyCameraAi(capsCsv: String) {
-        val caps = capsCsv.split(",")
-            .mapNotNull { token -> AiCapability.entries.firstOrNull { it.name == token.trim() } }
+        val tokens = capsCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        val caps = tokens
+            .mapNotNull { token -> AiCapability.entries.firstOrNull { it.name == token } }
             .toSet()
             .ifEmpty { setOf(AiCapability.OBJECT_DETECTION, AiCapability.GESTURE_RECOGNITION, AiCapability.FACE_TRACKING, AiCapability.FACE_FEATURES) }
+        val modelTag = tokens.firstOrNull { it.startsWith("MODEL:") }?.removePrefix("MODEL:")
+        val handModelTag = tokens.firstOrNull { it.startsWith("HAND_MODEL:") }?.removePrefix("HAND_MODEL:")
+        val faceModelTag = tokens.firstOrNull { it.startsWith("FACE_MODEL:") }?.removePrefix("FACE_MODEL:")
+        val ocrModelTag = tokens.firstOrNull { it.startsWith("OCR_MODEL:") }?.removePrefix("OCR_MODEL:")
+        val colorModelTag = tokens.firstOrNull { it.startsWith("COLOR_MODEL:") }?.removePrefix("COLOR_MODEL:")
+        val qrModelTag = tokens.firstOrNull { it.startsWith("QR_MODEL:") }?.removePrefix("QR_MODEL:")
+        val customObjId = tokens.firstOrNull { it.startsWith("CUSTOM_OBJ_MODEL:") }?.removePrefix("CUSTOM_OBJ_MODEL:")
+        val customFaceId = tokens.firstOrNull { it.startsWith("CUSTOM_FACE_MODEL:") }?.removePrefix("CUSTOM_FACE_MODEL:")
+
+        var customObjName: String? = null
+        if (!customObjId.isNullOrBlank()) {
+            app.teachableObjectStore.loadSavedModel(customObjId)
+            customObjName = app.teachableObjectStore.savedModels.value.firstOrNull { it.id == customObjId }?.name
+        }
+        var customFaceName: String? = null
+        if (!customFaceId.isNullOrBlank()) {
+            app.teachableFaceStore.loadSavedModel(customFaceId)
+            customFaceName = app.teachableFaceStore.savedModels.value.firstOrNull { it.id == customFaceId }?.name
+        }
+
         val baseModel = when {
             AiCapability.GESTURE_RECOGNITION in caps && caps.size == 1 -> aiModels.first { it.id == "finger_gesture" }
             AiCapability.FACE_RECOGNITION in caps -> aiModels.first { it.id == "teachable_face_id" }
             AiCapability.FACE_FEATURES in caps && AiCapability.OBJECT_DETECTION !in caps -> aiModels.first { it.id == "face_detect" }
             else -> aiModels.first { it.id == "object_detect" }
         }
-        _selectedAiModel.value = baseModel
+        val effectiveModel = when {
+            customObjName != null -> baseModel.copy(name = "$customObjName (Custom)")
+            customFaceName != null -> baseModel.copy(name = "$customFaceName (Custom)")
+            AiCapability.OBJECT_DETECTION in caps && !modelTag.isNullOrBlank() -> {
+                val formattedName = modelTag.split("+").joinToString(" + ") { m ->
+                    when (m) {
+                        "YOLOV12" -> "YOLOv12 (Area-Attn)"
+                        "RFDETR" -> "RF-DETR (Transformer)"
+                        "YOLO26" -> "YOLO26n (NMS-Free)"
+                        else -> m
+                    }
+                }
+                baseModel.copy(name = formattedName)
+            }
+            AiCapability.GESTURE_RECOGNITION in caps && !handModelTag.isNullOrBlank() -> {
+                val formattedHand = handModelTag.split("+").joinToString(" + ") { m ->
+                    when (m) {
+                        "MEDIAPIPE" -> "MediaPipe Hand (21-Landmark)"
+                        "YOLO_HAND_POSE" -> "YOLO-Hand Pose (Keypoint)"
+                        "MOBILENET_GESTURE" -> "MobileNet Gesture CNN"
+                        else -> m
+                    }
+                }
+                baseModel.copy(name = formattedHand)
+            }
+            AiCapability.FACE_FEATURES in caps && !faceModelTag.isNullOrBlank() -> {
+                val formattedFace = faceModelTag.split("+").joinToString(" + ") { m ->
+                    when (m) {
+                        "MLKIT_FACE" -> "ML Kit Face & Eye"
+                        "MEDIAPIPE_MESH" -> "MediaPipe Face Mesh (468)"
+                        "FERPLUS_CNN" -> "FER+ Emotion CNN"
+                        else -> m
+                    }
+                }
+                baseModel.copy(name = formattedFace)
+            }
+            AiCapability.TEXT_OCR in caps && !ocrModelTag.isNullOrBlank() -> {
+                val formattedOcr = ocrModelTag.split("+").joinToString(" + ") { m ->
+                    when (m) {
+                        "MLKIT_OCR" -> "ML Kit Text OCR v2"
+                        "PADDLE_OCR" -> "PaddleOCR (DBNet+SVTR)"
+                        "TROCR" -> "TrOCR (Transformer)"
+                        else -> m
+                    }
+                }
+                baseModel.copy(name = formattedOcr)
+            }
+            AiCapability.COLOR_LINE in caps && !colorModelTag.isNullOrBlank() -> {
+                val formattedColor = colorModelTag.split("+").joinToString(" + ") { m ->
+                    when (m) {
+                        "HSV_BLOB" -> "HSV Color Blob"
+                        "LINE_PID" -> "Adaptive Line Tracker"
+                        "LANENET" -> "LaneNet Path Seg"
+                        else -> m
+                    }
+                }
+                baseModel.copy(name = formattedColor)
+            }
+            AiCapability.QR_TAG in caps && !qrModelTag.isNullOrBlank() -> {
+                val formattedQr = qrModelTag.split("+").joinToString(" + ") { m ->
+                    when (m) {
+                        "MLKIT_QR" -> "ML Kit QR / Barcode"
+                        "APRILTAG" -> "AprilTag (36h11)"
+                        "WECHAT_QR" -> "WeChat QR (CNN)"
+                        else -> m
+                    }
+                }
+                baseModel.copy(name = formattedQr)
+            }
+            else -> baseModel
+        }
+        _selectedAiModel.value = effectiveModel
         _enabledCapabilities.value = caps
         app.projectRunner.startProject(
-            MultiFunctionVisionProject(baseModel, caps, app.teachableFaceStore, app.yolo26Detector)
+            MultiFunctionVisionProject(
+                model = effectiveModel,
+                activeCapabilities = caps,
+                teachableFaceStore = app.teachableFaceStore,
+                yolo26Detector = app.yolo26Detector,
+                teachableObjectStore = app.teachableObjectStore,
+                useCustomObjectModelOnly = (customObjId != null && modelTag.isNullOrBlank())
+            )
         )
         _showBlocklyCameraPopup.value = true
     }
@@ -467,6 +756,34 @@ class DashboardViewModel(private val app: TitanRoverApp) : ViewModel() {
     fun stopBlocklyCameraAi() {
         _showBlocklyCameraPopup.value = false
         stopProject()
+    }
+
+    fun startBlocklyVoiceAi(modelSpec: String) {
+        val formatted = modelSpec.split(",")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .joinToString(" + ") { m ->
+                when (m) {
+                    "MOONSHINE_TINY" -> "Moonshine Tiny"
+                    "WHISPER_TINY" -> "Whisper Tiny"
+                    "KEYWORD_CNN" -> "Keyword CNN"
+                    else -> m
+                }
+            }
+            .ifBlank { "Moonshine Tiny" }
+        _activeBlocklyVoiceModel.value = formatted
+        _showBlocklyVoicePopup.value = true
+        if (!app.voiceCommandService.isListening.value) {
+            app.voiceCommandService.startListening(true)
+        }
+    }
+
+    fun stopBlocklyVoiceAi() {
+        _showBlocklyVoicePopup.value = false
+        if (app.voiceCommandService.isListening.value) {
+            app.voiceCommandService.stopListening()
+        }
     }
 
     fun getLiveBlocklyStateJson(): String {
@@ -480,6 +797,12 @@ class DashboardViewModel(private val app: TitanRoverApp) : ViewModel() {
             put("faceCount", if (ov.faceFeatureLabel != null || ov.recognizedPerson != null) maxOf(1, ov.boxes.size) else 0)
             put("person", ov.recognizedPerson ?: "")
             put("objects", ov.detectedObjects.joinToString(",").lowercase())
+            put("ocrText", ov.detectedText.lowercase())
+            put("color", (ov.detectedColor ?: "").lowercase())
+            put("colorPos", (ov.colorPosition ?: "").lowercase())
+            put("linePos", (ov.linePosition ?: "").lowercase())
+            put("lineError", ov.lineErrorPct)
+            put("qrText", ov.detectedQrText.lowercase())
             put("cloudResult", (app.cloudVisionClient.lastResult.value?.summary ?: "").lowercase())
             put("voice", voice)
             put("s3Cm", t.sensors.s3Cm.toDouble())
@@ -488,6 +811,21 @@ class DashboardViewModel(private val app: TitanRoverApp) : ViewModel() {
             put("i2cDevs", org.json.JSONArray(t.i2cDevs))
             put("rollDeg", ph.imu.rollDeg.toDouble())
             put("pitchDeg", ph.imu.pitchDeg.toDouble())
+            put("azimuthDeg", ph.imu.azimuthDeg.toDouble())
+            put("accelX", ph.imu.accelX.toDouble())
+            put("accelY", ph.imu.accelY.toDouble())
+            put("accelZ", ph.imu.accelZ.toDouble())
+            put("gyroX", ph.imu.gyroX.toDouble())
+            put("gyroY", ph.imu.gyroY.toDouble())
+            put("gyroZ", ph.imu.gyroZ.toDouble())
+            put("micDb", ph.micDb.toDouble())
+            put("gpsFix", ph.gps.hasFix)
+            put("gpsLat", ph.gps.latitude)
+            put("gpsLon", ph.gps.longitude)
+            put("gpsAlt", ph.gps.altitudeM)
+            put("gpsSpeed", ph.gps.speedMps.toDouble())
+            put("batPct", ph.battery.levelPct)
+            put("batTemp", ph.battery.tempC.toDouble())
         }.toString()
     }
 
@@ -634,9 +972,51 @@ class DashboardViewModel(private val app: TitanRoverApp) : ViewModel() {
                 if (low == "off") {
                     stopProject()
                     "Turned camera AI off."
+                } else if (low == "all" || low == "ultimate" || low.contains(",")) {
+                    val caps = if (low == "all" || low == "ultimate") {
+                        setOf(
+                            AiCapability.TEXT_OCR,
+                            AiCapability.OBJECT_DETECTION,
+                            AiCapability.FACE_TRACKING,
+                            AiCapability.FACE_RECOGNITION,
+                            AiCapability.FACE_FEATURES,
+                            AiCapability.GESTURE_RECOGNITION,
+                            AiCapability.COLOR_LINE,
+                            AiCapability.QR_TAG
+                        )
+                    } else {
+                        buildSet {
+                            if ("ocr" in low || "text" in low) add(AiCapability.TEXT_OCR)
+                            if ("obj" in low || "yolo" in low) add(AiCapability.OBJECT_DETECTION)
+                            if ("face_feat" in low || "express" in low || "smile" in low) add(AiCapability.FACE_FEATURES)
+                            if ("face" in low || "person" in low) {
+                                add(AiCapability.FACE_TRACKING)
+                                add(AiCapability.FACE_RECOGNITION)
+                            }
+                            if ("hand" in low || "finger" in low || "gesture" in low) add(AiCapability.GESTURE_RECOGNITION)
+                            if ("color" in low || "line" in low) add(AiCapability.COLOR_LINE)
+                            if ("qr" in low || "tag" in low || "barcode" in low) add(AiCapability.QR_TAG)
+                            if (isEmpty()) add(AiCapability.OBJECT_DETECTION)
+                        }
+                    }
+                    val base = aiModels.firstOrNull { it.id == "robot_agent_vision" } ?: _selectedAiModel.value
+                    _selectedAiModel.value = base
+                    _enabledCapabilities.value = caps
+                    app.projectRunner.startProject(
+                        MultiFunctionVisionProject(
+                            model = base,
+                            activeCapabilities = caps,
+                            teachableFaceStore = app.teachableFaceStore,
+                            yolo26Detector = app.yolo26Detector,
+                            depthEngine = multiLensDepthEngine,
+                            activeZoomProvider = { _activeZoomRatio.value },
+                            teachableObjectStore = app.teachableObjectStore
+                        )
+                    )
+                    "Activated AI capabilities: ${caps.joinToString { it.label }}."
                 } else {
                     val modelId = when {
-                        "finger" in low || "hand" in low -> "finger_gesture"
+                        "finger" in low || "hand" in low || "gesture" in low -> "finger_gesture"
                         "trained" in low -> "teachable_face_id"
                         "face" in low -> "face_detect"
                         "object" in low || "yolo" in low -> "object_detect"
@@ -646,6 +1026,21 @@ class DashboardViewModel(private val app: TitanRoverApp) : ViewModel() {
                     selectAiModel(m)
                     launchSelectedAiModel()
                     "Switched camera AI to ${m.name}."
+                }
+            }
+            "voice_control" -> {
+                when (low) {
+                    "start", "on", "listen" -> {
+                        if (!app.voiceCommandService.isListening.value) {
+                            app.voiceCommandService.startListening(true)
+                        }
+                        "Voice AI listening started."
+                    }
+                    "stop", "off" -> {
+                        app.voiceCommandService.stopListening()
+                        "Voice AI listening stopped."
+                    }
+                    else -> "Last voice command: '${app.voiceCommandService.lastCommand.value}'"
                 }
             }
             "run_blockly" -> {
@@ -681,19 +1076,25 @@ class DashboardViewModel(private val app: TitanRoverApp) : ViewModel() {
         val neededCaps = setOf(
             AiCapability.TEXT_OCR,
             AiCapability.OBJECT_DETECTION,
-            AiCapability.FACE_TRACKING
+            AiCapability.FACE_TRACKING,
+            AiCapability.FACE_RECOGNITION,
+            AiCapability.FACE_FEATURES,
+            AiCapability.GESTURE_RECOGNITION,
+            AiCapability.COLOR_LINE,
+            AiCapability.QR_TAG
         )
-        if (activeProject.value == null || AiCapability.TEXT_OCR !in _enabledCapabilities.value) {
+        if (activeProject.value == null || !neededCaps.all { it in _enabledCapabilities.value }) {
             _selectedAiModel.value = agentVision
             _enabledCapabilities.value = neededCaps
             app.projectRunner.startProject(
                 MultiFunctionVisionProject(
-                    agentVision,
-                    neededCaps,
-                    app.teachableFaceStore,
-                    app.yolo26Detector,
-                    multiLensDepthEngine,
-                    { _activeZoomRatio.value }
+                    model = agentVision,
+                    activeCapabilities = neededCaps,
+                    teachableFaceStore = app.teachableFaceStore,
+                    yolo26Detector = app.yolo26Detector,
+                    depthEngine = multiLensDepthEngine,
+                    activeZoomProvider = { _activeZoomRatio.value },
+                    teachableObjectStore = app.teachableObjectStore
                 )
             )
         }
@@ -701,6 +1102,7 @@ class DashboardViewModel(private val app: TitanRoverApp) : ViewModel() {
 
     fun stopRobotMission() {
         robotMissionAgent.stopMission()
+        assistantBrain.stopAgent()
     }
 
     fun startDepthAiProject() {

@@ -9,58 +9,17 @@ window.TITAN_TOOLBOX = {
       contents: [
         { kind: "block", type: "titan_start" },
         { kind: "block", type: "project_info" },
-        { kind: "block", type: "titan_print_sensor_monitor" },
-        { kind: "block", type: "titan_print_labeled" },
-        { kind: "block", type: "titan_sensor_read_analog" },
-        { kind: "block", type: "titan_sensor_read_digital" },
-        { kind: "block", type: "titan_ultrasonic_distance" },
-        { kind: "block", type: "titan_button_is_pressed" },
-        { kind: "block", type: "titan_qmc5883l_read" },
-        { kind: "block", type: "titan_mpu6050_init" },
-        { kind: "block", type: "titan_mpu6050_read_accel" },
-        { kind: "block", type: "titan_mpu6050_read_angle" },
-        { kind: "block", type: "titan_mpu6050_gesture" },
-        { kind: "block", type: "titan_mq135_read" },
-        { kind: "block", type: "titan_mq135_gas_detected" },
-        { kind: "block", type: "titan_dht_read" },
-        { kind: "block", type: "titan_dht_compare" },
-        { kind: "block", type: "titan_ds18b20_read" },
-        { kind: "block", type: "titan_ds18b20_compare" },
-        { kind: "block", type: "titan_vl53l0x_init" },
-        { kind: "block", type: "titan_vl53l0x_set_offset" },
-        { kind: "block", type: "titan_vl53l0x_read_distance" },
-        { kind: "block", type: "titan_vl53l0x_compare" },
-        { kind: "block", type: "titan_vl53l0x_target_in_range" },
-        { kind: "block", type: "titan_vl53l0x_set_mode" },
-        { kind: "block", type: "titan_amg8833_read" },
-        { kind: "block", type: "titan_amg8833_heat_detected" },
-        { kind: "block", type: "titan_as5600_init" },
-        { kind: "block", type: "titan_as5600_read_angle" },
-        { kind: "block", type: "titan_as5600_read_rotations" },
-        { kind: "block", type: "titan_as5600_reset_zero" },
-        { kind: "block", type: "titan_as5600_magnet_status" },
-        { kind: "block", type: "titan_pulse_oled_ecg" },
-        { kind: "block", type: "titan_lcd1602_init" },
-        { kind: "block", type: "titan_lcd1602_print" },
-        { kind: "block", type: "titan_i2c_scan" },
-        { kind: "block", type: "titan_sensor_compare" },
-        { kind: "block", type: "titan_digital_sensor_check" },
-        { kind: "block", type: "titan_ultrasonic_compare" },
-        { kind: "block", type: "titan_wait_for_button" },
-        { kind: "block", type: "titan_motor_dual_drive" },
-        { kind: "block", type: "titan_motor_control" },
-        { kind: "block", type: "titan_servo_angle" },
-        { kind: "block", type: "titan_servo_set_angle_var" },
-        { kind: "block", type: "titan_servo_smooth_sweep" },
-        { kind: "block", type: "titan_servo_pan_tilt" },
         { kind: "block", type: "titan_onboard_led" },
+        { kind: "block", type: "titan_led" },
         { kind: "block", type: "titan_onboard_buzzer_tone" },
-        { kind: "block", type: "titan_dfplayer_init" },
-        { kind: "block", type: "titan_dfplayer_play_track" },
-        { kind: "block", type: "titan_dfplayer_control" },
-        { kind: "block", type: "titan_dfplayer_set_volume" },
+        { kind: "block", type: "titan_buzzer" },
+        { kind: "block", type: "titan_button_is_pressed" },
+        { kind: "block", type: "titan_wait_for_button" },
         { kind: "block", type: "titan_wait" },
-        { kind: "block", type: "titan_print" }
+        { kind: "block", type: "titan_ai_wait_ms" },
+        { kind: "block", type: "titan_print" },
+        { kind: "block", type: "titan_print_labeled" },
+        { kind: "block", type: "titan_print_sensor_monitor" }
       ]
     },
     {
@@ -69,8 +28,6 @@ window.TITAN_TOOLBOX = {
       colour: "#06b6d4",
       customId: "sensors",
       contents: [
-        { kind: "block", type: "titan_print_sensor_monitor" },
-        { kind: "block", type: "titan_print_labeled" },
         { kind: "block", type: "titan_sensor_read_analog" },
         { kind: "block", type: "titan_sensor_read_digital" },
         { kind: "block", type: "titan_sensor_write_digital" },
@@ -96,7 +53,6 @@ window.TITAN_TOOLBOX = {
         { kind: "block", type: "titan_pulse_sensor_init" },
         { kind: "block", type: "titan_pulse_sensor_read" },
         { kind: "block", type: "titan_pulse_finger_detected" },
-        { kind: "block", type: "titan_pulse_oled_ecg" },
         { kind: "block", type: "titan_qmc5883l_init" },
         { kind: "block", type: "titan_qmc5883l_read" },
         { kind: "block", type: "titan_qmc5883l_heading" },
@@ -119,7 +75,6 @@ window.TITAN_TOOLBOX = {
         { kind: "block", type: "titan_amg8833_read" },
         { kind: "block", type: "titan_amg8833_read_pixel" },
         { kind: "block", type: "titan_amg8833_heat_detected" },
-        { kind: "block", type: "titan_amg8833_oled_heatmap" },
         { kind: "block", type: "titan_i2c_scan" },
         { kind: "block", type: "titan_i2c_read_byte" },
         { kind: "block", type: "titan_i2c_write_byte" }
@@ -131,11 +86,13 @@ window.TITAN_TOOLBOX = {
       colour: "#a855f7",
       customId: "motors",
       contents: [
+        { kind: "block", type: "titan_motors" },
         { kind: "block", type: "titan_motor_control" },
         { kind: "block", type: "titan_motor_speed_var" },
         { kind: "block", type: "titan_motor_custom_pins" },
         { kind: "block", type: "titan_motor_dual_drive" },
         { kind: "block", type: "titan_motor_stop" },
+        { kind: "block", type: "titan_servo" },
         { kind: "block", type: "titan_servo_angle" },
         { kind: "block", type: "titan_servo_set_angle_var" },
         { kind: "block", type: "titan_servo_smooth_sweep" },
@@ -151,22 +108,6 @@ window.TITAN_TOOLBOX = {
         { kind: "block", type: "titan_pca9685_servo_detach" },
         { kind: "block", type: "titan_pca9685_pan_tilt" },
         { kind: "block", type: "titan_pca9685_set_pwm" }
-      ]
-    },
-    {
-      kind: "category",
-      name: "IOT",
-      colour: "#0ea5e9",
-      customId: "iot",
-      contents: [
-        { kind: "block", type: "titan_wifi_connect" },
-        { kind: "block", type: "titan_wifi_status" },
-        { kind: "block", type: "titan_wifi_ap" },
-        { kind: "block", type: "titan_http_get" },
-        { kind: "block", type: "titan_http_post" },
-        { kind: "block", type: "titan_mqtt_connect" },
-        { kind: "block", type: "titan_mqtt_publish" },
-        { kind: "block", type: "titan_mqtt_subscribe" }
       ]
     },
     {
@@ -229,17 +170,6 @@ window.TITAN_TOOLBOX = {
       customId: "logic",
       contents: [
         { kind: "block", type: "controls_if" },
-        { kind: "block", type: "titan_sensor_compare" },
-        { kind: "block", type: "titan_digital_sensor_check" },
-        { kind: "block", type: "titan_ultrasonic_compare" },
-        { kind: "block", type: "titan_vl53l0x_compare" },
-        { kind: "block", type: "titan_vl53l0x_target_in_range" },
-        { kind: "block", type: "titan_mpu6050_gesture" },
-        { kind: "block", type: "titan_as5600_compare" },
-        { kind: "block", type: "titan_mq135_gas_detected" },
-        { kind: "block", type: "titan_dht_compare" },
-        { kind: "block", type: "titan_ds18b20_compare" },
-        { kind: "block", type: "titan_button_is_pressed" },
         { kind: "block", type: "logic_compare" },
         { kind: "block", type: "logic_operation" },
         { kind: "block", type: "logic_negate" },
@@ -419,18 +349,6 @@ window.TITAN_TOOLBOX = {
       contents: [
         { kind: "block", type: "titan_text" },
         { kind: "block", type: "titan_print" }
-      ]
-    },
-    {
-      kind: "category",
-      name: "Network and Internet",
-      colour: "#2563eb",
-      customId: "network",
-      contents: [
-        { kind: "block", type: "titan_wifi_connect" },
-        { kind: "block", type: "titan_wifi_ap" },
-        { kind: "block", type: "titan_ble_send" },
-        { kind: "block", type: "titan_uart_send" }
       ]
     }
   ]

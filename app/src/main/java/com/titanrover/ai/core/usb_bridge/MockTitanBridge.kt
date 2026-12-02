@@ -54,6 +54,12 @@ class MockTitanBridge(
     private val _servoClampedWarning = MutableStateFlow(false)
     override val servoClampedWarning: StateFlow<Boolean> = _servoClampedWarning.asStateFlow()
 
+    private val _bleDevices = MutableStateFlow<List<BleScannedDevice>>(emptyList())
+    override val bleDevices: StateFlow<List<BleScannedDevice>> = _bleDevices.asStateFlow()
+
+    private val _isBleScanning = MutableStateFlow(false)
+    override val isBleScanning: StateFlow<Boolean> = _isBleScanning.asStateFlow()
+
     override var servoLimits: ServoLimits = ServoCommand.DEFAULT_LIMITS
 
     private var targetDrive = DriveCommand.STOP
@@ -111,6 +117,11 @@ class MockTitanBridge(
 
     override fun connectUsb() = start()
     override fun disconnectUsb() = stop()
+    override fun startBleScan() {
+        _bleDevices.value = listOf(BleScannedDevice("LOF_TITAN_MOCK", "00:11:22:33:44:55", -48))
+    }
+    override fun stopBleScan() { _isBleScanning.value = false }
+    override fun connectBleDevice(address: String) = start()
     override fun connectBle() = start()
     override fun disconnectBle() = stop()
     override fun setMockMode(enabled: Boolean) = Unit

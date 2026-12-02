@@ -25,6 +25,7 @@ import com.titanrover.ai.ai_engine.gesture.HandGestureDetector
 import com.titanrover.ai.ai_engine.teachable.ExternalModelFormat
 import com.titanrover.ai.ai_engine.teachable.FaceEmbeddingExtractor
 import com.titanrover.ai.ai_engine.teachable.TeachableFaceStore
+import com.titanrover.ai.ai_engine.teachable.TeachableObjectStore
 import com.titanrover.ai.ai_engine.yolo.Yolo26Detector
 import com.titanrover.ai.core.models.DriveCommand
 import com.titanrover.ai.core.models.PhoneSensorFrame
@@ -44,7 +45,9 @@ class MultiFunctionVisionProject(
     private val teachableFaceStore: TeachableFaceStore? = null,
     private val yolo26Detector: Yolo26Detector? = null,
     private val depthEngine: MultiLensDepthEngine? = null,
-    private val activeZoomProvider: () -> Float = { 1.0f }
+    private val activeZoomProvider: () -> Float = { 1.0f },
+    private val teachableObjectStore: TeachableObjectStore? = null,
+    private val useCustomObjectModelOnly: Boolean = false
 ) : RoverProject {
 
     override val id: String = "ai_model_${model.id}"
@@ -67,7 +70,27 @@ class MultiFunctionVisionProject(
     private val processingObj = AtomicBoolean(false)
     private val processingGesture = AtomicBoolean(false)
     private val processingOcr = AtomicBoolean(false)
+    private val processingColorQr = AtomicBoolean(false)
     private val labelHistory = ArrayDeque<List<String>>(3)
+    private val qrDetector by lazy { org.opencv.objdetect.QRCodeDetector() }
+    @Volatile
+    private var openCvLoaded: Boolean? = null
+
+    private fun ensureOpenCvLoaded(): Boolean {
+        openCvLoaded?.let { return it }
+        val ok = try {
+            org.opencv.android.OpenCVLoader.initLocal()
+        } catch (_: Throwable) {
+            try {
+                System.loadLibrary("opencv_java4")
+                true
+            } catch (_: Throwable) {
+                false
+            }
+        }
+        openCvLoaded = ok
+        return ok
+    }
 
     @Volatile
     private var latestFaceBoxes: List<NormalizedBox> = emptyList()
@@ -93,6 +116,18 @@ class MultiFunctionVisionProject(
     private var latestDetectedText: String = ""
     @Volatile
     private var latestDepthObjects: List<DepthObjectEstimate> = emptyList()
+    @Volatile
+    private var latestDetectedColor: String? = null
+    @Volatile
+    private var latestColorPosition: String? = null
+    @Volatile
+    private var latestLinePosition: String? = null
+    @Volatile
+    private var latestLineErrorPct: Int = 0
+    @Volatile
+    private var latestDetectedQrText: String = ""
+    @Volatile
+    private var latestColorQrBoxes: List<NormalizedBox> = emptyList()
 
     private var ctx: RoverProjectContext? = null
     private var panDeg = 0f
@@ -273,16 +308,37 @@ class MultiFunctionVisionProject(
         }
 
         if (AiCapability.OBJECT_DETECTION in activeCapabilities &&
-            yolo26Detector != null &&
+            (yolo26Detector != null || (teachableObjectStore != null && teachableObjectStore.isTrained)) &&
             processingObj.compareAndSet(false, true)
         ) {
             val bmpForObj = toUprightBitmap(imageProxy, rotation)
             if (bmpForObj != null) {
                 try {
-                    val yoloBoxes = yolo26Detector.detect(bmpForObj)
+                    val customTrained = teachableObjectStore != null && teachableObjectStore.isTrained
+                    val customMatch = if (customTrained) teachableObjectStore!!.classifyBitmap(bmpForObj) else null
+                    val yoloBoxes = if (useCustomObjectModelOnly && customTrained) {
+                        emptyList()
+                    } else {
+                        yolo26Detector?.detect(bmpForObj).orEmpty()
+                    }
+                    val customBoxes = if (customMatch != null && customMatch.isKnown) {
+                        listOf(
+                            NormalizedBox(
+                                left = 0.22f,
+                                top = 0.20f,
+                                right = 0.78f,
+                                bottom = 0.80f,
+                                label = "${customMatch.label} (${(customMatch.confidence * 100).toInt()}%)",
+                                confidence = customMatch.confidence
+                            )
+                        )
+                    } else {
+                        emptyList()
+                    }
+                    val combinedDetBoxes = customBoxes + yoloBoxes
                     lastInferMs = (System.nanoTime() - startNs) / 1_000_000L
                     val depthList = depthEngine?.estimateSceneDepth(
-                        yoloBoxes = yoloBoxes,
+                        yoloBoxes = combinedDetBoxes,
                         frameWidthPx = bmpForObj.width,
                         frameHeightPx = bmpForObj.height,
                         activeZoomRatio = activeZoomProvider(),
@@ -296,9 +352,9 @@ class MultiFunctionVisionProject(
                             d.box.copy(label = "$prefix${d.label} • ${"%.2f".format(d.distanceMeters)}m")
                         }
                     } else {
-                        yoloBoxes
+                        combinedDetBoxes
                     }
-                    val names = yoloBoxes.map { it.label.substringBefore(" (") }
+                    val names = combinedDetBoxes.map { it.label.substringBefore(" (") }
                     updateSmoothedLabels(names)
                     publishVisionAndControl(context, phoneSensors)
                 } finally {
@@ -325,6 +381,31 @@ class MultiFunctionVisionProject(
                     processingOcr.set(false)
                 }
             pendingTasks += ocrTask
+        }
+
+        if ((AiCapability.COLOR_LINE in activeCapabilities || AiCapability.QR_TAG in activeCapabilities) &&
+            processingColorQr.compareAndSet(false, true)
+        ) {
+            val bmpCv = toUprightBitmap(imageProxy, rotation)
+            if (bmpCv != null) {
+                try {
+                    val cvBoxes = mutableListOf<NormalizedBox>()
+                    if (AiCapability.COLOR_LINE in activeCapabilities) {
+                        analyzeColorAndLine(bmpCv, cvBoxes)
+                    }
+                    if (AiCapability.QR_TAG in activeCapabilities) {
+                        analyzeQrCode(bmpCv, cvBoxes)
+                    }
+                    latestColorQrBoxes = cvBoxes
+                    lastInferMs = (System.nanoTime() - startNs) / 1_000_000L
+                    publishVisionAndControl(context, phoneSensors)
+                } finally {
+                    bmpCv.recycle()
+                    processingColorQr.set(false)
+                }
+            } else {
+                processingColorQr.set(false)
+            }
         }
 
         if (pendingTasks.isEmpty()) return false
@@ -391,6 +472,7 @@ class MultiFunctionVisionProject(
                 latestHandBox?.let { add(it) }
             }
             if (AiCapability.OBJECT_DETECTION in activeCapabilities || isXmlActive) addAll(latestObjBoxes)
+            if (AiCapability.COLOR_LINE in activeCapabilities || AiCapability.QR_TAG in activeCapabilities) addAll(latestColorQrBoxes)
         }
 
         val primary = combinedBoxes.maxByOrNull { it.area }
@@ -428,6 +510,11 @@ class MultiFunctionVisionProject(
                 detectedText = latestDetectedText,
                 depthObjects = latestDepthObjects,
                 fixatedObjectLabel = latestDepthObjects.firstOrNull { it.isFixated }?.let { "${it.label} (${"%.2f".format(it.distanceMeters)}m)" },
+                detectedColor = latestDetectedColor,
+                colorPosition = latestColorPosition,
+                linePosition = latestLinePosition,
+                lineErrorPct = latestLineErrorPct,
+                detectedQrText = latestDetectedQrText,
                 activeZoomRatio = activeZoomProvider(),
                 handLandmarks = if (AiCapability.GESTURE_RECOGNITION in activeCapabilities) latestHandLandmarks else emptyList()
             )
@@ -437,6 +524,156 @@ class MultiFunctionVisionProject(
     override fun stop() {
         ctx?.sendDrive(DriveCommand.STOP)
         ctx = null
+    }
+
+    private fun analyzeColorAndLine(bitmap: Bitmap, outBoxes: MutableList<NormalizedBox>) {
+        val w = 64
+        val h = 48
+        val small = Bitmap.createScaledBitmap(bitmap, w, h, true)
+        val px = IntArray(w * h)
+        small.getPixels(px, 0, w, 0, 0, w, h)
+        small.recycle()
+
+        val hsv = FloatArray(3)
+        val counts = IntArray(4) // 0=Red, 1=Green, 2=Blue, 3=Yellow
+        val sumX = FloatArray(4)
+        val minX = IntArray(4) { w }
+        val maxX = IntArray(4) { -1 }
+        val minY = IntArray(4) { h }
+        val maxY = IntArray(4) { -1 }
+
+        var lineCount = 0
+        var lineSumX = 0f
+
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                val c = px[y * w + x]
+                val r = android.graphics.Color.red(c)
+                val g = android.graphics.Color.green(c)
+                val b = android.graphics.Color.blue(c)
+                android.graphics.Color.RGBToHSV(r, g, b, hsv)
+                val hue = hsv[0]
+                val sat = hsv[1]
+                val v = hsv[2]
+
+                if (sat >= 0.42f && v >= 0.25f) {
+                    val idx = when {
+                        hue < 18f || hue >= 340f -> 0 // Red
+                        hue in 80f..155f -> 1 // Green
+                        hue in 185f..255f -> 2 // Blue
+                        hue in 35f..68f -> 3 // Yellow
+                        else -> -1
+                    }
+                    if (idx >= 0) {
+                        counts[idx]++
+                        sumX[idx] += x.toFloat()
+                        if (x < minX[idx]) minX[idx] = x
+                        if (x > maxX[idx]) maxX[idx] = x
+                        if (y < minY[idx]) minY[idx] = y
+                        if (y > maxY[idx]) maxY[idx] = y
+                    }
+                }
+
+                // Bottom 35% dark line scan
+                if (y >= (h * 65) / 100) {
+                    val lum = (0.299f * r + 0.587f * g + 0.114f * b) / 255f
+                    if (lum < 0.28f) {
+                        lineCount++
+                        lineSumX += x.toFloat()
+                    }
+                }
+            }
+        }
+
+        val names = arrayOf("Red", "Green", "Blue", "Yellow")
+        var bestIdx = -1
+        var bestCount = 45
+        for (i in 0..3) {
+            if (counts[i] > bestCount) {
+                bestCount = counts[i]
+                bestIdx = i
+            }
+        }
+        if (bestIdx >= 0) {
+            val cx = (sumX[bestIdx] / bestCount) / w
+            val pos = when {
+                cx < 0.36f -> "Left"
+                cx > 0.64f -> "Right"
+                else -> "Center"
+            }
+            latestDetectedColor = names[bestIdx]
+            latestColorPosition = pos
+            outBoxes += NormalizedBox(
+                left = (minX[bestIdx].toFloat() / w).coerceIn(0f, 1f),
+                top = (minY[bestIdx].toFloat() / h).coerceIn(0f, 1f),
+                right = ((maxX[bestIdx] + 1).toFloat() / w).coerceIn(0f, 1f),
+                bottom = ((maxY[bestIdx] + 1).toFloat() / h).coerceIn(0f, 1f),
+                label = "${names[bestIdx]} ($pos)",
+                confidence = 0.9f
+            )
+        } else {
+            latestDetectedColor = null
+            latestColorPosition = null
+        }
+
+        if (lineCount >= 18) {
+            val lcx = (lineSumX / lineCount) / w
+            val err = ((lcx - 0.5f) * 200f).toInt().coerceIn(-100, 100)
+            latestLineErrorPct = err
+            latestLinePosition = when {
+                err < -25 -> "Line Left"
+                err > 25 -> "Line Right"
+                else -> "Line Center"
+            }
+            val lx = (lcx - 0.08f).coerceIn(0f, 0.84f)
+            outBoxes += NormalizedBox(
+                left = lx,
+                top = 0.65f,
+                right = (lx + 0.16f).coerceIn(0f, 1f),
+                bottom = 0.96f,
+                label = "${latestLinePosition} ($err%)",
+                confidence = 0.85f
+            )
+        } else {
+            latestLineErrorPct = 0
+            latestLinePosition = "Line Lost"
+        }
+    }
+
+    private fun analyzeQrCode(bitmap: Bitmap, outBoxes: MutableList<NormalizedBox>) {
+        if (!ensureOpenCvLoaded()) return
+        try {
+            val mat = org.opencv.core.Mat()
+            org.opencv.android.Utils.bitmapToMat(bitmap, mat)
+            val points = org.opencv.core.Mat()
+            val decoded = qrDetector.detectAndDecode(mat, points)
+            if (!decoded.isNullOrBlank()) {
+                latestDetectedQrText = decoded.trim()
+                if (!points.empty() && points.cols() >= 4) {
+                    var minX = Float.MAX_VALUE
+                    var minY = Float.MAX_VALUE
+                    var maxX = 0f
+                    var maxY = 0f
+                    for (i in 0 until 4) {
+                        val pt = points.get(0, i) ?: continue
+                        val x = (pt[0].toFloat() / bitmap.width).coerceIn(0f, 1f)
+                        val y = (pt[1].toFloat() / bitmap.height).coerceIn(0f, 1f)
+                        if (x < minX) minX = x
+                        if (y < minY) minY = y
+                        if (x > maxX) maxX = x
+                        if (y > maxY) maxY = y
+                    }
+                    if (maxX > minX && maxY > minY) {
+                        outBoxes += NormalizedBox(minX, minY, maxX, maxY, "QR: ${latestDetectedQrText.take(18)}", 0.95f)
+                    }
+                }
+            } else {
+                latestDetectedQrText = ""
+            }
+            points.release()
+            mat.release()
+        } catch (_: Throwable) {
+        }
     }
 
     private fun toUprightBitmap(imageProxy: ImageProxy, rotationDeg: Int): Bitmap? {

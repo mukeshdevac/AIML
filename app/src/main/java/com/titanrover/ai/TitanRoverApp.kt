@@ -6,6 +6,7 @@ import com.titanrover.ai.ai_engine.gesture.HandGestureDetector
 import com.titanrover.ai.ai_engine.teachable.ExternalModelManager
 import com.titanrover.ai.ai_engine.teachable.FaceEmbeddingExtractor
 import com.titanrover.ai.ai_engine.teachable.TeachableFaceStore
+import com.titanrover.ai.ai_engine.teachable.TeachableObjectStore
 import com.titanrover.ai.ai_engine.voice.TeachableVoiceStore
 import com.titanrover.ai.ai_engine.voice.VoiceCommandService
 import com.titanrover.ai.ai_engine.yolo.Yolo26Detector
@@ -26,6 +27,8 @@ class TitanRoverApp : Application() {
     lateinit var projectRunner: ProjectRunner
         private set
     lateinit var teachableFaceStore: TeachableFaceStore
+        private set
+    lateinit var teachableObjectStore: TeachableObjectStore
         private set
     lateinit var teachableVoiceStore: TeachableVoiceStore
         private set
@@ -52,6 +55,7 @@ class TitanRoverApp : Application() {
         mobileSensors = MobileSensorService(this).apply { start() }
         projectRunner = ProjectRunner(usbBridge, mobileSensors)
         teachableFaceStore = TeachableFaceStore(this)
+        teachableObjectStore = TeachableObjectStore(this)
         teachableVoiceStore = TeachableVoiceStore(this)
         externalModelManager = ExternalModelManager(this).also {
             FaceEmbeddingExtractor.externalModelManager = it

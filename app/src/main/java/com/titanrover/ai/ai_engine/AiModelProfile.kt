@@ -10,7 +10,9 @@ enum class AiCapability(val label: String) {
     OBSTACLE_AVOIDANCE("Obstacle Avoid"),
     AUDIO_ALERT("Voice / Audio"),
     SCENE_CAPTIONING("Scene Caption"),
-    TEXT_OCR("Text / Sign OCR")
+    TEXT_OCR("Text / Sign OCR"),
+    COLOR_LINE("Color & Line"),
+    QR_TAG("QR / Tag")
 }
 
 enum class AiModelRuntime(val label: String) {

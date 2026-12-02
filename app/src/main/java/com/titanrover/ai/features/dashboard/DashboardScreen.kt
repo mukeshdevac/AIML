@@ -2,9 +2,19 @@ package com.titanrover.ai.features.dashboard
 
 import android.content.Intent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.TextButton
 import com.titanrover.ai.ai_engine.AiCapability
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -26,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -46,6 +57,9 @@ fun DashboardScreen(viewModel: DashboardViewModel) {
     val watchdog by viewModel.watchdogStatus.collectAsState()
     val estop by viewModel.estopEngaged.collectAsState()
     val servoClamped by viewModel.servoClampedWarning.collectAsState()
+    val bleDevices by viewModel.bleDevices.collectAsState()
+    val isBleScanning by viewModel.isBleScanning.collectAsState()
+    var showBlePicker by remember { mutableStateOf(false) }
     val phoneSensors by viewModel.phoneSensors.collectAsState()
     val overlayState by viewModel.overlayState.collectAsState()
     val activeProject by viewModel.activeProject.collectAsState()
@@ -64,6 +78,10 @@ fun DashboardScreen(viewModel: DashboardViewModel) {
     val activeExternalModel by viewModel.activeExternalModel.collectAsState()
     val trainingProgress by viewModel.trainingProgress.collectAsState()
     val trainerStatus by viewModel.trainerStatus.collectAsState()
+    val teachableObjectSnapshot by viewModel.teachableObjectSnapshot.collectAsState()
+    val savedObjectModels by viewModel.savedObjectModels.collectAsState()
+    val objectTrainingProgress by viewModel.objectTrainingProgress.collectAsState()
+    val objectTrainerStatus by viewModel.objectTrainerStatus.collectAsState()
     val servoAxesConfig by viewModel.servoAxesConfig.collectAsState()
     val savedBlocklyPrograms by viewModel.savedBlocklyPrograms.collectAsState()
     val editingBlocklyProgram by viewModel.editingBlocklyProgram.collectAsState()
@@ -83,6 +101,7 @@ fun DashboardScreen(viewModel: DashboardViewModel) {
     val assistantMessages by viewModel.assistantMessages.collectAsState()
     val assistantTtsEnabled by viewModel.assistantTtsEnabled.collectAsState()
     val cloudLlmConfig by viewModel.cloudLlmConfig.collectAsState()
+    val localLlmStatus by viewModel.localLlmStatus.collectAsState()
     val depthLensMode by viewModel.depthLensMode.collectAsState()
     val requestedZoomRatio by viewModel.requestedZoomRatio.collectAsState()
     val requestedFocusPoint by viewModel.requestedFocusPoint.collectAsState()
@@ -90,8 +109,17 @@ fun DashboardScreen(viewModel: DashboardViewModel) {
     val lockedDepthTargetId by viewModel.lockedDepthTargetId.collectAsState()
 
     val showBlocklyCameraPopup by viewModel.showBlocklyCameraPopup.collectAsState()
+    val showBlocklyVoicePopup by viewModel.showBlocklyVoicePopup.collectAsState()
+    val activeBlocklyVoiceModel by viewModel.activeBlocklyVoiceModel.collectAsState()
+    val voiceLiveLevel by viewModel.voiceLiveLevel.collectAsState()
     var selectedTab by remember { mutableIntStateOf(0) }
-    val tabs = listOf("Home Store", "Cam & Servo", "Blockly", "Train AI", "Voice AI", "Robot AI", "Depth AI", "Telemetry", "Projects", "REPL")
+    val tabs = listOf("Home Store", "Cam & Servo", "Blockly", "Train AI", "Robot AI", "Depth AI", "Telemetry", "Projects", "REPL")
+
+    androidx.compose.runtime.LaunchedEffect(selectedTab) {
+        if (selectedTab == 3) {
+            viewModel.stopProject()
+        }
+    }
 
     if (selectedTab == 2) {
         BlocklyStudioScreen(
@@ -101,10 +129,14 @@ fun DashboardScreen(viewModel: DashboardViewModel) {
             isVoiceListening = isVoiceListening,
             lastVoiceCommand = lastVoiceCommand,
             showCameraPopup = showBlocklyCameraPopup,
+            showVoicePopup = showBlocklyVoicePopup,
+            voiceModelName = activeBlocklyVoiceModel,
+            voiceLiveLevel = voiceLiveLevel,
             overlayState = overlayState,
             imageAnalyzer = viewModel.imageAnalyzer,
             analysisExecutor = viewModel.analysisExecutor,
             liveStateJsonProvider = viewModel::getLiveBlocklyStateJson,
+            customModelsJsonProvider = viewModel::getCustomModelsJson,
             onSetMotors = viewModel::executeBlocklyMotors,
             onSetMotorChannels = viewModel::executeBlocklyMotorChannels,
             onSetServo = viewModel::executeBlocklyServo,
@@ -114,10 +146,12 @@ fun DashboardScreen(viewModel: DashboardViewModel) {
             onEvalTitanRepl = viewModel::evalTitanReplSync,
             onPrepareCameraAi = viewModel::startBlocklyCameraAi,
             onCloseCameraAi = viewModel::stopBlocklyCameraAi,
+            onPrepareVoiceAi = viewModel::startBlocklyVoiceAi,
+            onCloseVoiceAi = viewModel::stopBlocklyVoiceAi,
             onStatusUpdate = viewModel::updateWebBlocklyStatus,
             onRunStateChange = viewModel::setWebBlocklyRunning,
             onSaveWorkspaceJson = { json -> viewModel.saveBlocklyToLibrary(json) },
-            onToggleVoice = viewModel::toggleVoiceCommand,
+            onAutoSaveWorkspaceJson = viewModel::autoSaveBlocklyWorkspace,
             onTriggerCloudApi = viewModel::analyzeKeyframe,
             onEngageEStop = viewModel::engageEStop,
             onExitFullScreen = { selectedTab = 0 }
@@ -145,7 +179,7 @@ fun DashboardScreen(viewModel: DashboardViewModel) {
                         state = assistantState,
                         micDb = phoneSensors.micDb,
                         size = 40.dp,
-                        onClick = { selectedTab = 5 }
+                        onClick = { selectedTab = 4 }
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
@@ -195,7 +229,8 @@ fun DashboardScreen(viewModel: DashboardViewModel) {
                             if (usbState == UsbConnectionState.CONNECTED && usbMsg.startsWith("BLE")) {
                                 viewModel.disconnectBle()
                             } else {
-                                viewModel.connectBle()
+                                showBlePicker = true
+                                viewModel.startBleScan()
                             }
                         }
                     ) {
@@ -334,7 +369,10 @@ fun DashboardScreen(viewModel: DashboardViewModel) {
                 2 -> Unit
                 3 -> {
                     CameraOverlayView(
-                        overlayState = overlayState,
+                        overlayState = com.titanrover.ai.ai_engine.VisionOverlayState(
+                            projectName = "Train AI Capture",
+                            statusText = "Place subject in center square • Tap Take Picture"
+                        ),
                         imageAnalyzer = viewModel.imageAnalyzer,
                         analysisExecutor = viewModel.analysisExecutor,
                         showCenterSquareGuide = true
@@ -365,37 +403,42 @@ fun DashboardScreen(viewModel: DashboardViewModel) {
                         onRunLiveRecognition = {
                             viewModel.runTeachableLiveRecognition()
                             selectedTab = 1
+                        },
+                        objectSnapshot = teachableObjectSnapshot,
+                        savedObjectModels = savedObjectModels,
+                        objectTrainingProgress = objectTrainingProgress,
+                        objectTrainerStatus = objectTrainerStatus,
+                        onAddObjectClass = viewModel::addObjectClass,
+                        onRemoveObjectClass = viewModel::removeObjectClass,
+                        onCaptureObjectFromCamera = viewModel::captureObjectFromCamera,
+                        onUploadObjectPhotos = viewModel::uploadObjectPhotos,
+                        onTrainObjectModel = viewModel::trainTeachableObjectModel,
+                        onSaveTrainedObjectModel = viewModel::saveTrainedObjectModelAs,
+                        onLoadSavedObjectModel = { id ->
+                            viewModel.loadSavedObjectModel(id)
+                            selectedTab = 1
+                        },
+                        onDeleteSavedObjectModel = viewModel::deleteSavedObjectModel,
+                        onDownloadObjectToStorage = viewModel::downloadObjectModelToStorage,
+                        onExportObjectToUri = viewModel::exportObjectModelToUri,
+                        onRunObjectLiveRecognition = {
+                            viewModel.runTeachableObjectLiveRecognition()
+                            selectedTab = 1
                         }
                     )
                 }
-                4 -> VoiceStudioScreen(
-                    isListening = isVoiceListening,
-                    lastVoiceCommand = lastVoiceCommand,
-                    useCustomVoiceClassifier = useCustomVoiceClassifier,
-                    voiceSnapshot = teachableVoiceSnapshot,
-                    trainingProgress = voiceTrainingProgress,
-                    voiceTrainerStatus = voiceTrainerStatus,
-                    onToggleListening = viewModel::toggleVoiceCommand,
-                    onToggleCustomClassifier = viewModel::toggleCustomVoiceClassifier,
-                    onAddVoiceClass = viewModel::addVoiceClass,
-                    onRemoveVoiceClass = viewModel::removeVoiceClass,
-                    onRecordSample = viewModel::recordVoiceSample,
-                    onTrainVoiceModel = viewModel::trainVoiceModel
-                )
-                5 -> {
-                    CameraOverlayView(
-                        overlayState = overlayState,
+                4 -> {
+                    HeadlessCameraAnalyzer(
                         imageAnalyzer = viewModel.imageAnalyzer,
-                        analysisExecutor = viewModel.analysisExecutor,
-                        requestedZoomRatio = requestedZoomRatio,
-                        requestedFocusPoint = requestedFocusPoint,
-                        onZoomRatioObserved = viewModel::updateObservedZoomRatio
+                        analysisExecutor = viewModel.analysisExecutor
                     )
                     RobotAgentScreen(
                         assistantState = assistantState,
                         messages = assistantMessages,
                         ttsEnabled = assistantTtsEnabled,
                         cloudConfig = cloudLlmConfig,
+                        localLlmStatus = localLlmStatus,
+                        onDownloadLocalLlm = viewModel::downloadLocalLlm,
                         isRunning = isAgentRunning,
                         currentStepText = agentStepText,
                         thoughtLog = agentThoughtLog,
@@ -413,7 +456,7 @@ fun DashboardScreen(viewModel: DashboardViewModel) {
                         onClearChat = viewModel::clearAssistantChat
                     )
                 }
-                6 -> {
+                5 -> {
                     CameraOverlayView(
                         overlayState = overlayState,
                         imageAnalyzer = viewModel.imageAnalyzer,
@@ -436,7 +479,7 @@ fun DashboardScreen(viewModel: DashboardViewModel) {
                         onStopDepth = viewModel::stopProject
                     )
                 }
-                7 -> TelemetryMonitorPanel(
+                6 -> TelemetryMonitorPanel(
                     telemetry = telemetry,
                     phoneSensors = phoneSensors,
                     watchdog = watchdog,
@@ -456,7 +499,7 @@ fun DashboardScreen(viewModel: DashboardViewModel) {
                         }
                     }
                 )
-                8 -> ProjectLauncherSheet(
+                7 -> ProjectLauncherSheet(
                     projects = viewModel.availableProjects,
                     activeProject = activeProject,
                     aiModels = viewModel.aiModels,
@@ -479,12 +522,104 @@ fun DashboardScreen(viewModel: DashboardViewModel) {
                     onUpdateCloudApiConfig = viewModel::updateCloudApiConfig,
                     onAnalyzeKeyframe = viewModel::analyzeKeyframe
                 )
-                9 -> MicroPythonConsole(
+                8 -> MicroPythonConsole(
                     history = replHistory,
                     onSendSnippet = viewModel::sendReplSnippet
                 )
             }
         }
+    }
+
+    if (showBlePicker) {
+        AlertDialog(
+            onDismissRequest = {
+                viewModel.stopBleScan()
+                showBlePicker = false
+            },
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("Select Titan BLE Board")
+                    if (isBleScanning) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = TitanColors.CyberCyan
+                        )
+                    }
+                }
+            },
+            text = {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (bleDevices.isEmpty()) {
+                        Text(
+                            text = if (isBleScanning) "Scanning for LOF_TITAN boards..." else "No LOF_TITAN boards found nearby.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color.LightGray
+                        )
+                    } else {
+                        bleDevices.forEach { dev ->
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = TitanColors.HeaderBg),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        showBlePicker = false
+                                        viewModel.connectBleDevice(dev.address)
+                                    }
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column {
+                                        Text(
+                                            text = dev.name,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = TitanColors.CyberCyan
+                                        )
+                                        Text(
+                                            text = dev.address,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color.LightGray
+                                        )
+                                    }
+                                    Text(
+                                        text = "${dev.rssi} dBm",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFF81C784)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { viewModel.startBleScan() }) {
+                    Text("Rescan")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.stopBleScan()
+                        showBlePicker = false
+                    }
+                ) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 }
 

@@ -10,11 +10,13 @@ import com.titanrover.ai.core.models.ServoCommand
 import com.titanrover.ai.core.usb_bridge.UsbBridge
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -49,20 +51,22 @@ enum class CloudLlmPreset(
     val endpoint: String,
     val defaultModel: String
 ) {
+    ON_DEVICE("On-Device Nano AI (Offline)", "local://titan-nano", "titan-nano-agent"),
     GROQ("Groq (Ultra-Fast)", "https://api.groq.com/openai/v1/chat/completions", "openai/gpt-oss-20b"),
     GEMINI("Gemini 2.0 Flash", "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", "gemini-2.0-flash"),
     OPENAI("OpenAI GPT-4o-mini", "https://api.openai.com/v1/chat/completions", "gpt-4o-mini")
 }
 
 data class CloudLlmConfig(
-    val providerLabel: String = CloudLlmPreset.GROQ.label,
-    val endpoint: String = CloudLlmPreset.GROQ.endpoint,
+    val providerLabel: String = CloudLlmPreset.ON_DEVICE.label,
+    val endpoint: String = CloudLlmPreset.ON_DEVICE.endpoint,
     val apiKey: String = "",
-    val model: String = CloudLlmPreset.GROQ.defaultModel,
+    val model: String = CloudLlmPreset.ON_DEVICE.defaultModel,
     val lastLatencyMs: Long = 0L,
     val lastError: String? = null
 ) {
-    val isConfigured: Boolean get() = apiKey.isNotBlank() && endpoint.isNotBlank()
+    val isLocalMode: Boolean get() = endpoint.startsWith("local://")
+    val isConfigured: Boolean get() = isLocalMode || (apiKey.isNotBlank() && endpoint.isNotBlank())
 }
 
 /**
@@ -89,35 +93,12 @@ class TitanAssistantBrain(
     val state: StateFlow<AssistantState> = _state.asStateFlow()
 
     private val _cloudConfig = MutableStateFlow(
-        run {
-            val rawSavedKey = prefs.getString("apiKey", "") ?: ""
-            val useGroqDefault = rawSavedKey.isBlank() || rawSavedKey.startsWith("AQ.")
-            val savedKey = if (useGroqDefault) {
-                ""
-            } else rawSavedKey
-            val isGroqKey = savedKey.startsWith("gsk_")
-            val rawEndpoint = prefs.getString("endpoint", CloudLlmPreset.GROQ.endpoint) ?: CloudLlmPreset.GROQ.endpoint
-            val rawModel = prefs.getString("model", CloudLlmPreset.GROQ.defaultModel) ?: CloudLlmPreset.GROQ.defaultModel
-            val savedProvider = if (useGroqDefault || isGroqKey) CloudLlmPreset.GROQ.label
-            else prefs.getString("provider", CloudLlmPreset.GROQ.label) ?: CloudLlmPreset.GROQ.label
-            val savedEndpoint = if (useGroqDefault || (isGroqKey && !rawEndpoint.contains("groq.com"))) CloudLlmPreset.GROQ.endpoint
-            else rawEndpoint
-            val savedModel = if (useGroqDefault || (isGroqKey && (rawModel.contains("gemini") || rawModel.contains("gpt-4") || rawModel == "llama-3.1-8b-instant"))) {
-                CloudLlmPreset.GROQ.defaultModel
-            } else rawModel.ifBlank { CloudLlmPreset.GROQ.defaultModel }
-            prefs.edit()
-                .putString("provider", savedProvider)
-                .putString("endpoint", savedEndpoint)
-                .putString("apiKey", savedKey)
-                .putString("model", savedModel)
-                .apply()
-            CloudLlmConfig(
-                providerLabel = savedProvider,
-                endpoint = savedEndpoint,
-                apiKey = savedKey,
-                model = savedModel
-            )
-        }
+        CloudLlmConfig(
+            providerLabel = CloudLlmPreset.ON_DEVICE.label,
+            endpoint = CloudLlmPreset.ON_DEVICE.endpoint,
+            apiKey = "",
+            model = CloudLlmPreset.ON_DEVICE.defaultModel
+        )
     )
     val cloudConfig: StateFlow<CloudLlmConfig> = _cloudConfig.asStateFlow()
 
@@ -125,16 +106,27 @@ class TitanAssistantBrain(
         listOf(
             AssistantMessage(
                 role = AssistantRole.ASSISTANT,
-                text = "Hi! I'm Titan, connected to Groq Fast Cloud AI (openai/gpt-oss-20b). Ask me anything, check my camera, or give me a navigation mission!"
+                text = "Hi! I'm Titan On-Device AI (100% Offline). I have full control over all AI models (OCR, YOLO26, Face, Gesture, Color/Line, QR) and Titan PCB motors!"
             )
         )
     )
     val messages: StateFlow<List<AssistantMessage>> = _messages.asStateFlow()
 
     private val chatHistory = ArrayList<Pair<String, String>>()
+    private var activeAgentJob: Job? = null
+
+    @Volatile
+    private var missionCancelled = false
 
     private val _ttsEnabled = MutableStateFlow(true)
     val ttsEnabled: StateFlow<Boolean> = _ttsEnabled.asStateFlow()
+
+    private val localLlm = OnDeviceGenerativeLlm(app.applicationContext)
+    val localLlmStatus: StateFlow<LocalLlmStatus> = localLlm.status
+
+    fun downloadLocalLlm() {
+        localLlm.startDownload()
+    }
 
     private var tts: TextToSpeech? = null
     private var ttsReady = false
@@ -201,12 +193,35 @@ class TitanAssistantBrain(
         )
     }
 
+    fun stopAgent() {
+        missionCancelled = true
+        activeAgentJob?.cancel()
+        activeAgentJob = null
+        missionAgent.stopMission()
+        bridge.sendDrive(DriveCommand.STOP)
+        if (_state.value != AssistantState.IDLE) {
+            _state.value = AssistantState.IDLE
+        }
+    }
+
     fun sendUserMessage(rawPrompt: String) {
         val prompt = rawPrompt.trim()
         if (prompt.isEmpty()) return
         appendMessage(AssistantMessage(role = AssistantRole.USER, text = prompt))
 
-        scope.launch {
+        val low = prompt.lowercase()
+        if (low in setOf("stop", "halt", "freeze", "cancel", "abort", "wait") ||
+            low.startsWith("stop ") || low.contains("emergency stop")
+        ) {
+            stopAgent()
+            respond("Stopping all tasks and motors.", tool = "🔧 TOOL: Motor STOP")
+            return
+        }
+
+        missionCancelled = true
+        activeAgentJob?.cancel()
+        missionCancelled = false
+        activeAgentJob = scope.launch {
             _state.value = AssistantState.THINKING
             processMessage(prompt)
         }
@@ -228,61 +243,15 @@ class TitanAssistantBrain(
             return
         }
 
-        // 2. Try Fast Cloud LLM if API key is configured
-        val cfg = _cloudConfig.value
-        if (cfg.isConfigured) {
-            val cloudHandled = callFastCloudLlm(cfg, prompt, ov, tel.sensors.s3Cm, tel.sensors.s1, tel.sensors.s2, tel.batteryVolts, ph.imu.azimuthDeg)
-            if (cloudHandled) return
+        // 2. ONLY On-Device Generative LLM (SmolLM-135M-Instruct)
+        if (!runOnDeviceGenerativeLlm(prompt)) {
+            val err = localLlm.lastGenError
+            if (err != null) {
+                respond("On-Device LLM error: $err")
+            } else {
+                respond("On-Device LLM is still initializing. Please try again in a moment.")
+            }
         }
-
-        // 3. Offline / Unconfigured Hardware & Navigation Fallback
-        val looksLikeNavigation = low.contains("until") || low.contains("untill") ||
-            low.contains("name board") || low.contains("sign") || low.contains("text") ||
-            low.contains("then") || low.contains("find ") ||
-            ((low.contains("go ") || low.contains("drive ") || low.contains("move ")) &&
-                (low.contains("right") || low.contains("left") || low.contains("wait")))
-        if (looksLikeNavigation) {
-            startNavigationWithLogs(prompt, ov, tel.sensors.s3Cm, ph.imu.azimuthDeg)
-            return
-        }
-
-        val targetQuery = extractVisionQueryTarget(low)
-        if (targetQuery != null) {
-            checkCameraForTarget(targetQuery)
-            return
-        }
-
-        if (low.contains("what do you see") || low.contains("see anything") ||
-            low.contains("around you") || low.contains("describe") || low.contains("camera")
-        ) {
-            val ocr = ov.detectedText.ifBlank { "no text signs" }
-            val objs = ov.detectedObjects.takeIf { it.isNotEmpty() }?.joinToString(", ") ?: "no objects"
-            val face = ov.recognizedPerson ?: "no known person"
-            respond(
-                "I see objects: $objs. OCR text: \"$ocr\". Person: $face. Ultrasonic: ${"%.1f".format(tel.sensors.s3Cm)} cm.",
-                tool = "👁️ Camera & Sensors"
-            )
-            return
-        }
-
-        if (low.contains("beep") || low.contains("horn")) {
-            bridge.sendBuzzer(980, 220)
-            respond("Beep!", tool = "🔧 Titan PCB Buzzer")
-            return
-        }
-
-        if (low.contains("led") || low.contains("light")) {
-            applyLedColor(low)
-            respond("Updated Titan PCB LED.", tool = "🔧 Titan PCB LED")
-            return
-        }
-
-        val hint = if (!cfg.isConfigured) {
-            "Tap 'Cloud Setup' and paste a free Groq / Gemini / OpenAI API key for fast conversational AI! Right now ultrasonic is ${"%.1f".format(tel.sensors.s3Cm)} cm."
-        } else {
-            "Cloud request failed (${cfg.lastError ?: "offline"}). Ultrasonic is ${"%.1f".format(tel.sensors.s3Cm)} cm."
-        }
-        respond(hint)
     }
 
     private suspend fun callFastCloudLlm(
@@ -310,24 +279,31 @@ class TitanAssistantBrain(
             val lastVoice = app.voiceCommandService.lastCommand.value
 
             val sysPrompt = """
-                You are Titan, an embodied AI robot assistant with full access to the entire TitanRoverAI Android app, camera, all mobile sensors, and Titan PCB hardware.
-                Live Camera & AI Vision (Active: $activeProj):
-                - YOLO26 Objects: ${ov.detectedObjects}
+                You are Titan, an autonomous task-by-task embodied Robot Agent (like Antigravity) with ULTIMATE CONTROL over ALL AI models, ALL mobile sensors, and ALL Titan Rover PCB hardware.
+                Live Camera & All AI Models (Active: $activeProj):
+                - YOLO26 & Custom Objects: ${ov.detectedObjects}
                 - Multi-Lens Depth Map: ${ov.depthObjects.joinToString(", ") { "#${it.anchorId} ${it.label}${it.appearanceTag?.let { a -> "($a)" } ?: ""}@${"%.2f".format(it.distanceMeters)}m (az=${it.worldAzimuthDeg.toInt()}°)" }.ifEmpty { "none" }} (Fixated: ${ov.fixatedObjectLabel ?: "none"}, Zoom: ${"%.1f".format(ov.activeZoomRatio)}x)
                 - Camera OCR Text: "${ov.detectedText.take(150)}"
-                - Person: ${ov.recognizedPerson ?: "none"}, Expression: ${ov.faceFeatureLabel ?: "none"}, Hand Gesture: ${ov.gestureLabel ?: "none"}
+                - Person / Face ID: ${ov.recognizedPerson ?: "none"} | Face Expression: ${ov.faceFeatureLabel ?: "none"}
+                - Hand Gesture: ${ov.gestureLabel ?: "none"}
+                - Color & Line Tracker: color=${ov.detectedColor ?: "none"} (${ov.colorPosition ?: "-"}), line=${ov.linePosition ?: "none"} (err=${ov.lineErrorPct}%)
+                - QR / Barcode / Tag: "${ov.detectedQrText.take(80)}"
                 All Mobile Sensors:
-                - IMU: pitch=${"%.1f".format(ph.imu.pitchDeg)}°, roll=${"%.1f".format(ph.imu.rollDeg)}°, compass=${ph.imu.azimuthDeg.toInt()}°, accel=(${"%.2f".format(ph.imu.accelX)},${"%.2f".format(ph.imu.accelY)},${"%.2f".format(ph.imu.accelZ)}), gyro=(${"%.2f".format(ph.imu.gyroX)},${"%.2f".format(ph.imu.gyroY)},${"%.2f".format(ph.imu.gyroZ)})
-                - GPS: fix=${ph.gps.hasFix}, lat=${ph.gps.latitude}, lon=${ph.gps.longitude}, alt=${"%.1f".format(ph.gps.altitudeM)}m, speed=${"%.2f".format(ph.gps.speedMps)}m/s
-                - Mic: ${"%.1f".format(ph.micDb)} dBFS | Phone Battery: ${ph.battery.levelPct}% (${"%.1f".format(ph.battery.tempC)}°C, charging=${ph.battery.isCharging})
+                - IMU: pitch=${"%.1f".format(ph.imu.pitchDeg)}°, roll=${"%.1f".format(ph.imu.rollDeg)}°, compass=${ph.imu.azimuthDeg.toInt()}°, accel=(${"%.2f".format(ph.imu.accelX)},${"%.2f".format(ph.imu.accelY)},${"%.2f".format(ph.imu.accelZ)})
+                - GPS: fix=${ph.gps.hasFix}, lat=${ph.gps.latitude}, lon=${ph.gps.longitude} | Mic: ${"%.1f".format(ph.micDb)} dBFS | Phone Bat: ${ph.battery.levelPct}%
                 Titan PCB & App State:
                 - USB: $usbState, E-Stop: $estop, Rover Battery: ${"%.2f".format(batteryVolts)}V, Ultrasonic: ${"%.1f".format(s3Cm)}cm, Bumpers: L=$s1 R=$s2, Servos: pan=${tel.servos.pan} tilt=${tel.servos.tilt}
                 - Network: ${net.quality} | Recording Log: $isRecording | Last Voice: "$lastVoice"
                 - Trained Faces: $facesTrained | Trained Voices: $voicesTrained | Blockly Programs: $blocklyNames
-                You can call any tool via function calling, or answer naturally using any of the live app/sensor data above.
+
+                MISSION EXECUTION RULES (CRITICAL):
+                1. Execute multi-step missions TASK BY TASK using tool calls, observing each tool result before deciding the next task.
+                2. You have ULTIMATE CONTROL over ALL AI models: use `ai_scan` (objects, OCR, face, gesture, color, line, qr, depth), `ocr_scan`, `switch_vision` (e.g. "all", "ocr", "object", "finger", "face", "color", "qr"), `voice_control`, and `read_sensors`.
+                3. Use `drive` / `set_motors` / `servo` / `led` / `beep` / `send_repl` / `run_blockly` to send direct hardware commands just like Blockly blocks.
+                4. Never claim you moved or scanned without actually calling the tool first. When all tasks in the mission are complete, reply concisely with what happened.
             """.trimIndent()
 
-            val msgs = JSONArray().apply {
+            val turnMessages = JSONArray().apply {
                 put(JSONObject().put("role", "system").put("content", sysPrompt))
                 for ((u, a) in chatHistory.takeLast(4)) {
                     put(JSONObject().put("role", "user").put("content", u))
@@ -336,218 +312,883 @@ class TitanAssistantBrain(
                 put(JSONObject().put("role", "user").put("content", prompt))
             }
 
+            val maxAgentSteps = 40
             val isVertexKey = cfg.apiKey.startsWith("AQ.")
-            val content = if (isVertexKey) {
-                val modelId = if (cfg.model.contains("gemini")) cfg.model else "gemini-2.5-flash"
-                val url = "https://aiplatform.googleapis.com/v1/publishers/google/models/$modelId:generateContent?key=${cfg.apiKey}"
-                val vBody = JSONObject().apply {
-                    put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", sysPrompt))))
-                    put(
-                        "contents",
-                        JSONArray().apply {
-                            for ((u, a) in chatHistory.takeLast(4)) {
-                                put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", u))))
-                                put(JSONObject().put("role", "model").put("parts", JSONArray().put(JSONObject().put("text", a))))
-                            }
-                            put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", prompt))))
-                        }
-                    )
-                }.toString()
-                val req = Request.Builder()
-                    .url(url)
-                    .post(vBody.toRequestBody("application/json".toMediaType()))
-                    .build()
-                httpClient.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) {
-                        _cloudConfig.value = cfg.copy(lastError = "Vertex HTTP ${resp.code}")
-                        return@withContext false
-                    }
-                    val raw = resp.body?.string().orEmpty()
-                    JSONObject(raw)
-                        .getJSONArray("candidates")
-                        .getJSONObject(0)
-                        .getJSONObject("content")
-                        .getJSONArray("parts")
-                        .getJSONObject(0)
-                        .getString("text")
-                        .trim()
+            val isGroq = cfg.endpoint.contains("groq.com", ignoreCase = true)
+            val groqModels = listOf(cfg.model, "llama-3.3-70b-versatile", "llama-3.1-8b-instant", "qwen/qwen3-32b", "openai/gpt-oss-20b").distinct()
+            var groqModelIdx = 0
+            var activeModel = cfg.model
+            var executedAnyTool = false
+
+            for (stepIdx in 1..maxAgentSteps) {
+                if (!isActive || missionCancelled) {
+                    bridge.sendDrive(DriveCommand.STOP)
+                    return@withContext true
                 }
-            } else {
-                val body = JSONObject().apply {
-                    put("model", cfg.model)
-                    put("temperature", 0.2)
-                    put("max_tokens", 450)
-                    put("tool_choice", "auto")
-                    put("tools", buildOpenAiTools())
-                    put("messages", msgs)
-                }.toString()
 
-                val req = Request.Builder()
-                    .url(cfg.endpoint)
-                    .addHeader("Authorization", "Bearer ${cfg.apiKey}")
-                    .post(body.toRequestBody("application/json".toMediaType()))
-                    .build()
-
-                httpClient.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) {
-                        val errBody = resp.body?.string()?.take(140).orEmpty()
-                        _cloudConfig.value = cfg.copy(lastError = "HTTP ${resp.code}: $errBody")
-                        return@withContext false
+                if (isVertexKey) {
+                    val modelId = if (cfg.model.contains("gemini")) cfg.model else "gemini-2.5-flash"
+                    val url = "https://aiplatform.googleapis.com/v1/publishers/google/models/$modelId:generateContent?key=${cfg.apiKey}"
+                    val vContents = JSONArray()
+                    for (i in 1 until turnMessages.length()) {
+                        val m = turnMessages.getJSONObject(i)
+                        val r = if (m.getString("role") == "assistant") "model" else "user"
+                        vContents.put(JSONObject().put("role", r).put("parts", JSONArray().put(JSONObject().put("text", m.optString("content", "")))))
                     }
-                    val raw = resp.body?.string().orEmpty()
-                    val msgObj = JSONObject(raw)
-                        .getJSONArray("choices")
-                        .getJSONObject(0)
-                        .getJSONObject("message")
+                    val vBody = JSONObject().apply {
+                        put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", sysPrompt + "\nRespond with JSON: {\"thought\":\"...\",\"action\":\"drive|ocr_scan|check_camera|servo|led|beep|wait_ms|stop|none\",\"args\":{...},\"reply\":\"...\"}"))))
+                        put("contents", vContents)
+                    }.toString()
+                    val req = Request.Builder().url(url).post(vBody.toRequestBody("application/json".toMediaType())).build()
+                    val content = httpClient.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) {
+                            _cloudConfig.value = cfg.copy(lastError = "Vertex HTTP ${resp.code}")
+                            return@withContext false
+                        }
+                        val raw = resp.body?.string().orEmpty()
+                        JSONObject(raw).getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text").trim()
+                    }
+                    val latency = System.currentTimeMillis() - t0
+                    _cloudConfig.value = cfg.copy(lastLatencyMs = latency, lastError = null)
+                    val parsed = runCatching {
+                        val s = content.indexOf('{')
+                        val e = content.lastIndexOf('}')
+                        if (s >= 0 && e > s) JSONObject(content.substring(s, e + 1)) else null
+                    }.getOrNull()
+                    val action = parsed?.optString("action", "none")?.lowercase() ?: "none"
+                    if (action == "none" || action == "finish" || parsed == null) {
+                        val reply = parsed?.optString("reply")?.takeIf { it.isNotBlank() } ?: content
+                        chatHistory.add(prompt to reply)
+                        if (chatHistory.size > 6) chatHistory.removeAt(0)
+                        respond(reply)
+                        return@withContext true
+                    }
+                    val thought = parsed.optString("thought").takeIf { it.isNotBlank() }
+                    if (thought != null) {
+                        appendMessage(AssistantMessage(role = AssistantRole.TOOL, text = thought, toolBadge = "🧠 TASK $stepIdx PLAN"))
+                    }
+                    val fnArgs = parsed.optJSONObject("args") ?: parsed
+                    val obs = executeAgentTool(stepIdx, action, fnArgs, prompt)
+                    executedAnyTool = true
+                    turnMessages.put(JSONObject().put("role", "assistant").put("content", content))
+                    turnMessages.put(JSONObject().put("role", "user").put("content", "TOOL_OBSERVATION ($action): $obs\nProceed to the next task or give final reply with action=\"none\"."))
+                    continue
+                }
 
-                    val nativeReasoning = msgObj.optString("reasoning").takeIf { it.isNotBlank() }
-                    val toolCalls = msgObj.optJSONArray("tool_calls")
-                    if (toolCalls != null && toolCalls.length() > 0) {
-                        val fn = toolCalls.getJSONObject(0).getJSONObject("function")
-                        val fnName = fn.getString("name")
-                        val fnArgs = runCatching { JSONObject(fn.optString("arguments", "{}")) }.getOrNull() ?: JSONObject()
-                        JSONObject().apply {
-                            if (nativeReasoning != null) put("thought", nativeReasoning)
-                            put("action", fnName)
-                            put("target", fnArgs.optString("target", fnArgs.optString("direction", fnArgs.optString("color", ""))))
-                            put("command", fnArgs.optString("command", prompt))
-                            put("reply", "Executing $fnName...")
-                        }.toString()
-                    } else {
-                        val text = msgObj.optString("content", "").trim()
-                        if (nativeReasoning != null && !text.trimStart().startsWith("{")) {
-                            JSONObject().apply {
-                                put("thought", nativeReasoning)
-                                put("reply", text)
-                                put("action", "none")
-                            }.toString()
+                var msgObj: JSONObject? = null
+                var lastErrCode = 0
+                var lastErrBody = ""
+                val maxAttempts = if (isGroq) groqModels.size else 1
+                for (attempt in 0 until maxAttempts) {
+                    val body = JSONObject().apply {
+                        put("model", activeModel)
+                        put("temperature", 0.2)
+                        put("max_tokens", 500)
+                        put("tool_choice", "auto")
+                        put("tools", buildOpenAiTools())
+                        put("messages", compactTurnMessages(turnMessages))
+                    }.toString()
+
+                    val req = Request.Builder()
+                        .url(cfg.endpoint)
+                        .addHeader("Authorization", "Bearer ${cfg.apiKey}")
+                        .post(body.toRequestBody("application/json".toMediaType()))
+                        .build()
+
+                    val (ok, parsedMsg, errCode, errStr) = httpClient.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) {
+                            val eb = resp.body?.string()?.take(240).orEmpty()
+                            Quad(false, null, resp.code, eb)
                         } else {
-                            text
+                            val raw = resp.body?.string().orEmpty()
+                            android.util.Log.i("TitanAgent", "Step $stepIdx ($activeModel) raw=${raw.take(300)}")
+                            val m = JSONObject(raw)
+                                .getJSONArray("choices")
+                                .getJSONObject(0)
+                                .getJSONObject("message")
+                            Quad(true, m, 200, "")
                         }
                     }
+
+                    if (ok && parsedMsg != null) {
+                        msgObj = parsedMsg
+                        break
+                    }
+                    lastErrCode = errCode
+                    lastErrBody = errStr
+                    android.util.Log.e("TitanAgent", "Step $stepIdx ($activeModel) HTTP $errCode: $errStr")
+
+                    if (isGroq && (errCode == 429 || errCode == 400 || errCode == 404) && groqModelIdx + 1 < groqModels.size) {
+                        groqModelIdx++
+                        activeModel = groqModels[groqModelIdx]
+                        appendMessage(
+                            AssistantMessage(
+                                role = AssistantRole.TOOL,
+                                text = "Rate/model limit on previous model (HTTP $errCode) — switching to $activeModel...",
+                                toolBadge = "🔄 AUTO FALLBACK"
+                            )
+                        )
+                        delay(350L)
+                        continue
+                    }
+                    break
                 }
-            }
+
+                if (msgObj == null) {
+                    _cloudConfig.value = cfg.copy(lastError = "HTTP $lastErrCode: $lastErrBody")
+                    if (executedAnyTool) {
+                        bridge.sendDrive(DriveCommand.STOP)
+                        respond("Stopped after task ${stepIdx - 1}: Cloud HTTP $lastErrCode ($lastErrBody)", tool = "❌ TASK $stepIdx ERROR")
+                        return@withContext true
+                    }
+                    return@withContext false
+                }
 
                 val latency = System.currentTimeMillis() - t0
                 _cloudConfig.value = cfg.copy(lastLatencyMs = latency, lastError = null)
 
-                val parsed = runCatching {
-                    val s = content.indexOf('{')
-                    val e = content.lastIndexOf('}')
-                    if (s >= 0 && e > s) JSONObject(content.substring(s, e + 1)) else null
-                }.getOrNull()
-
-                val thought = parsed?.optString("thought")?.takeIf { it.isNotBlank() }
-                if (thought != null) {
-                    appendMessage(AssistantMessage(role = AssistantRole.TOOL, text = thought, toolBadge = "🧠 THOUGHT (${latency}ms)"))
+                val nativeReasoning = msgObj.optString("reasoning").takeIf { it.isNotBlank() }
+                if (nativeReasoning != null) {
+                    appendMessage(AssistantMessage(role = AssistantRole.TOOL, text = nativeReasoning.take(260), toolBadge = "🧠 TASK $stepIdx THOUGHT (${latency}ms)"))
                 }
 
-                val reply = parsed?.optString("reply")?.takeIf { it.isNotBlank() } ?: content
-                val action = parsed?.optString("action", "none")?.lowercase() ?: "none"
-                val target = parsed?.optString("target", "") ?: ""
-                val cmd = parsed?.optString("command", prompt)?.takeIf { it.isNotBlank() } ?: prompt
+                val toolCalls = msgObj.optJSONArray("tool_calls")
+                if (toolCalls != null && toolCalls.length() > 0) {
+                    val cleanAssistantMsg = JSONObject()
+                        .put("role", "assistant")
+                        .put("tool_calls", toolCalls)
+                    val rawContent = msgObj.opt("content")
+                    if (rawContent != null && rawContent != JSONObject.NULL && rawContent.toString().isNotBlank()) {
+                        cleanAssistantMsg.put("content", rawContent)
+                    } else {
+                        cleanAssistantMsg.put("content", JSONObject.NULL)
+                    }
+                    turnMessages.put(cleanAssistantMsg)
+                    for (tcIdx in 0 until toolCalls.length()) {
+                        if (!isActive || missionCancelled) {
+                            bridge.sendDrive(DriveCommand.STOP)
+                            return@withContext true
+                        }
+                        val tc = toolCalls.getJSONObject(tcIdx)
+                        val tcId = tc.optString("id", "call_${stepIdx}_$tcIdx")
+                        val fn = tc.getJSONObject("function")
+                        val fnName = fn.getString("name")
+                        val fnArgs = runCatching { JSONObject(fn.optString("arguments", "{}")) }.getOrNull() ?: JSONObject()
 
+                        android.util.Log.i("TitanAgent", "Step $stepIdx exec $fnName($fnArgs)")
+                        val toolObs = executeAgentTool(stepIdx, fnName, fnArgs, prompt)
+                        android.util.Log.i("TitanAgent", "Step $stepIdx obs=$toolObs")
+                        executedAnyTool = true
+                        turnMessages.put(
+                            JSONObject()
+                                .put("role", "tool")
+                                .put("tool_call_id", tcId)
+                                .put("content", toolObs)
+                        )
+                    }
+                    continue
+                }
+
+                // Fallback: if model returned JSON tool call inside text content
+                val textContent = msgObj.optString("content", "").trim()
+                val parsedJson = runCatching {
+                    val s = textContent.indexOf('{')
+                    val e = textContent.lastIndexOf('}')
+                    if (s >= 0 && e > s) JSONObject(textContent.substring(s, e + 1)) else null
+                }.getOrNull()
+                val jsonAction = parsedJson?.optString("action", "none")?.lowercase() ?: "none"
+                if (parsedJson != null && jsonAction != "none" && jsonAction != "finish" && stepIdx < maxAgentSteps) {
+                    val toolObs = executeAgentTool(stepIdx, jsonAction, parsedJson, prompt)
+                    executedAnyTool = true
+                    turnMessages.put(JSONObject().put("role", "assistant").put("content", textContent))
+                    turnMessages.put(JSONObject().put("role", "user").put("content", "TOOL_OBSERVATION ($jsonAction): $toolObs\nContinue the mission or reply with final summary."))
+                    continue
+                }
+
+                val reply = parsedJson?.optString("reply")?.takeIf { it.isNotBlank() } ?: textContent.ifBlank {
+                    if (executedAnyTool) "Mission tasks complete." else "Ready."
+                }
                 chatHistory.add(prompt to reply)
                 if (chatHistory.size > 6) chatHistory.removeAt(0)
+                respond(reply)
+                return@withContext true
+            }
 
-                when (action) {
-                    "check_camera" -> {
-                        val q = target.ifBlank { extractVisionQueryTarget(prompt.lowercase()) ?: prompt }
-                        checkCameraForTarget(q)
-                    }
-                    "navigate" -> startNavigationWithLogs(cmd, ov, s3Cm, headingDeg)
-                    "drive" -> {
-                        when (target.lowercase()) {
-                            "back", "reverse" -> bridge.sendDrive(DriveCommand.arcade(-38, 0))
-                            "left" -> bridge.sendDrive(DriveCommand.arcade(0, -48))
-                            "right" -> bridge.sendDrive(DriveCommand.arcade(0, 48))
-                            else -> bridge.sendDrive(DriveCommand.arcade(42, 0))
-                        }
-                        delay(750)
-                        bridge.sendDrive(DriveCommand.STOP)
-                        respond(reply, tool = "🔧 Drive: $target")
-                    }
-                    "servo" -> {
-                        val pan = when (target.lowercase()) {
-                            "left" -> -45f
-                            "right" -> 45f
-                            else -> 0f
-                        }
-                        bridge.sendServo(ServoCommand(pan = pan, tilt = 5f))
-                        respond(reply, tool = "🔧 Servo: $target")
-                    }
-                    "led" -> {
-                        applyLedColor(target.lowercase())
-                        respond(reply, tool = "🔧 LED: $target")
-                    }
-                    "beep" -> {
-                        bridge.sendBuzzer(980, 220)
-                        respond(reply, tool = "🔧 Buzzer")
-                    }
-                    "stop" -> {
-                        missionAgent.stopMission()
-                        bridge.sendDrive(DriveCommand.STOP)
-                        respond(reply, tool = "🔧 Motor STOP")
-                    }
-                    "switch_vision" -> {
-                        val res = onAppAction("switch_vision", target)
-                        respond(res, tool = "👁️ Vision Mode: $target")
-                    }
-                    "run_blockly" -> {
-                        val res = onAppAction("run_blockly", target)
-                        respond(res, tool = "🧩 Blockly: $target")
-                    }
-                    "record_log" -> {
-                        val res = onAppAction("record_log", target)
-                        respond(res, tool = "⏺️ Logger: $target")
-                    }
-                    "send_repl" -> {
-                        val res = onAppAction("send_repl", cmd)
-                        respond(res, tool = "💻 MicroPython: $cmd")
-                    }
-                    else -> respond(reply)
-                }
-                true
+            bridge.sendDrive(DriveCommand.STOP)
+            respond("Mission reached max step limit ($maxAgentSteps tasks) and stopped motors safely.")
+            true
         } catch (e: Exception) {
+            android.util.Log.e("TitanAgent", "Agent loop exception", e)
+            bridge.sendDrive(DriveCommand.STOP)
             _cloudConfig.value = cfg.copy(lastError = e.message ?: "Network error")
             false
         }
     }
 
-    private fun buildOpenAiTools(): JSONArray {
-        fun tool(name: String, desc: String, paramName: String? = null, paramDesc: String = ""): JSONObject {
-            val props = JSONObject()
-            val req = JSONArray()
-            if (paramName != null) {
-                props.put(paramName, JSONObject().put("type", "string").put("description", paramDesc))
-                req.put(paramName)
-            }
-            return JSONObject().put("type", "function").put(
-                "function",
-                JSONObject()
-                    .put("name", name)
-                    .put("description", desc)
-                    .put(
-                        "parameters",
-                        JSONObject()
-                            .put("type", "object")
-                            .put("properties", props)
-                            .put("required", req)
-                    )
-            )
+    private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
+
+    private fun compactTurnMessages(msgs: JSONArray): JSONArray {
+        if (msgs.length() <= 14) return msgs
+        val out = JSONArray()
+        // Always keep system message (0) and original user prompt (last non-tool/non-assistant before loop, or index 1)
+        out.put(msgs.getJSONObject(0))
+        var startIdx = (msgs.length() - 10).coerceAtLeast(1)
+        // Ensure we don't start on an orphaned "tool" message
+        while (startIdx < msgs.length() && msgs.getJSONObject(startIdx).optString("role") == "tool") {
+            startIdx++
         }
+        if (startIdx > 1) {
+            // Find the original user mission message so context is never lost
+            for (i in 1 until startIdx) {
+                if (msgs.getJSONObject(i).optString("role") == "user") {
+                    // keep latest user prompt before startIdx
+                    if (i == startIdx - 1 || msgs.getJSONObject(i + 1).optString("role") == "assistant") {
+                        out.put(msgs.getJSONObject(i))
+                        break
+                    }
+                }
+            }
+        }
+        for (i in startIdx until msgs.length()) {
+            out.put(msgs.getJSONObject(i))
+        }
+        return out
+    }
+
+    private suspend fun executeAgentTool(
+        stepNum: Int,
+        fnName: String,
+        args: JSONObject,
+        originalPrompt: String
+    ): String {
+        return when (fnName) {
+            "drive" -> {
+                val dir = args.optString("direction", args.optString("target", "forward")).lowercase().trim()
+                val speed = args.optInt("speed", 48).coerceIn(0, 100)
+                val durationMs = args.optLong("duration_ms", 1000L).coerceIn(100L, 20000L)
+                _state.value = AssistantState.DRIVING
+                appendMessage(
+                    AssistantMessage(
+                        role = AssistantRole.TOOL,
+                        text = "Direct drive '$dir' at speed $speed for ${durationMs}ms",
+                        toolBadge = "⚡ TASK $stepNum: DRIVE"
+                    )
+                )
+                driveForDuration(dir, speed, durationMs)
+                _state.value = AssistantState.THINKING
+                val tel = bridge.telemetry.value
+                val ov = overlayProvider()
+                JSONObject()
+                    .put("status", if (missionCancelled) "cancelled" else "completed")
+                    .put("direction", dir)
+                    .put("duration_ms", durationMs)
+                    .put("ultrasonic_cm", tel.sensors.s3Cm.toDouble())
+                    .put("ocr_text", ov.detectedText.take(120))
+                    .toString()
+            }
+            "set_motors" -> {
+                val m1 = args.optInt("m1", 0).coerceIn(-100, 100)
+                val m2 = args.optInt("m2", 0).coerceIn(-100, 100)
+                val m3 = args.optInt("m3", 0).coerceIn(-100, 100)
+                val m4 = args.optInt("m4", 0).coerceIn(-100, 100)
+                val durationMs = args.optLong("duration_ms", 1000L).coerceIn(100L, 20000L)
+                _state.value = AssistantState.DRIVING
+                appendMessage(
+                    AssistantMessage(
+                        role = AssistantRole.TOOL,
+                        text = "Direct motors [$m1,$m2,$m3,$m4] for ${durationMs}ms",
+                        toolBadge = "⚡ TASK $stepNum: MOTORS"
+                    )
+                )
+                val endAt = System.currentTimeMillis() + durationMs
+                val cmd = DriveCommand(m1 = m1, m2 = m2, m3 = m3, m4 = m4)
+                while (!missionCancelled && System.currentTimeMillis() < endAt) {
+                    bridge.sendDrive(cmd)
+                    delay(120L)
+                }
+                bridge.sendDrive(DriveCommand.STOP)
+                _state.value = AssistantState.THINKING
+                JSONObject().put("status", "completed").put("duration_ms", durationMs).toString()
+            }
+            "ai_scan" -> {
+                val mode = args.optString("mode", "all").lowercase().trim()
+                val target = args.optString("target", "").trim()
+                val panSearch = args.optBoolean("pan_search", false)
+                appendMessage(
+                    AssistantMessage(
+                        role = AssistantRole.TOOL,
+                        text = "Scanning AI ($mode)${if (target.isNotEmpty()) " for '$target'" else ""}...",
+                        toolBadge = "🧠 TASK $stepNum: AI SCAN"
+                    )
+                )
+                delay(350L)
+                fun isMatch(ov: VisionOverlayState): Boolean {
+                    if (target.isEmpty()) return false
+                    return ov.detectedObjects.any { it.contains(target, ignoreCase = true) } ||
+                        ov.detectedText.contains(target, ignoreCase = true) ||
+                        (ov.recognizedPerson?.contains(target, ignoreCase = true) == true) ||
+                        (ov.faceFeatureLabel?.contains(target, ignoreCase = true) == true) ||
+                        (ov.gestureLabel?.contains(target, ignoreCase = true) == true) ||
+                        (ov.detectedColor?.contains(target, ignoreCase = true) == true) ||
+                        ov.detectedQrText.contains(target, ignoreCase = true)
+                }
+                var ov = overlayProvider()
+                var matched = isMatch(ov)
+                if (panSearch && target.isNotEmpty() && !matched) {
+                    for (pan in listOf(-30f, 30f, 0f)) {
+                        if (missionCancelled) break
+                        bridge.sendServo(ServoCommand(pan = pan, tilt = 5f))
+                        delay(350L)
+                        ov = overlayProvider()
+                        if (isMatch(ov)) {
+                            matched = true
+                            break
+                        }
+                    }
+                }
+                val tel = bridge.telemetry.value
+                val ph = phoneSensorsProvider()
+                val summaryParts = buildList {
+                    if (ov.detectedObjects.isNotEmpty()) add("obj=${ov.detectedObjects.take(4)}")
+                    if (ov.detectedText.isNotBlank()) add("ocr=\"${ov.detectedText.take(50)}\"")
+                    ov.recognizedPerson?.let { add("face=$it") }
+                    ov.faceFeatureLabel?.let { add("expr=$it") }
+                    ov.gestureLabel?.let { add("gesture=$it") }
+                    ov.detectedColor?.let { add("color=$it(${ov.colorPosition ?: ""})") }
+                    ov.linePosition?.let { add("line=$it(${ov.lineErrorPct}%)") }
+                    if (ov.detectedQrText.isNotBlank()) add("qr=\"${ov.detectedQrText.take(30)}\"")
+                }.joinToString(" | ").ifEmpty { "no detections yet" }
+                appendMessage(
+                    AssistantMessage(
+                        role = AssistantRole.TOOL,
+                        text = summaryParts,
+                        toolBadge = if (matched) "✅ AI MATCHED: $target" else "🧠 AI OBSERVATION"
+                    )
+                )
+                JSONObject()
+                    .put("mode", mode)
+                    .put("target", target)
+                    .put("matched", matched)
+                    .put("objects", JSONArray(ov.detectedObjects))
+                    .put("ocr_text", ov.detectedText.take(200))
+                    .put("face_person", ov.recognizedPerson ?: "")
+                    .put("face_expression", ov.faceFeatureLabel ?: "")
+                    .put("hand_gesture", ov.gestureLabel ?: "")
+                    .put("color", ov.detectedColor ?: "")
+                    .put("color_pos", ov.colorPosition ?: "")
+                    .put("line_pos", ov.linePosition ?: "")
+                    .put("line_error_pct", ov.lineErrorPct)
+                    .put("qr_text", ov.detectedQrText.take(120))
+                    .put("depth_objects", JSONArray(ov.depthObjects.map { "${it.label}@${"%.2f".format(it.distanceMeters)}m" }))
+                    .put("voice_last_command", app.voiceCommandService.lastCommand.value)
+                    .put("ultrasonic_cm", tel.sensors.s3Cm.toDouble())
+                    .put("imu_heading_deg", ph.imu.azimuthDeg.toDouble())
+                    .toString()
+            }
+            "read_sensors" -> {
+                val tel = bridge.telemetry.value
+                val ph = phoneSensorsProvider()
+                val res = JSONObject()
+                    .put("ultrasonic_cm", tel.sensors.s3Cm.toDouble())
+                    .put("bumper_left", tel.sensors.s1)
+                    .put("bumper_right", tel.sensors.s2)
+                    .put("rover_battery_v", tel.batteryVolts.toDouble())
+                    .put("servo_pan", tel.servos.pan.toDouble())
+                    .put("servo_tilt", tel.servos.tilt.toDouble())
+                    .put("i2c_devices", JSONArray(tel.i2cDevs))
+                    .put("imu_pitch_deg", ph.imu.pitchDeg.toDouble())
+                    .put("imu_roll_deg", ph.imu.rollDeg.toDouble())
+                    .put("imu_heading_deg", ph.imu.azimuthDeg.toDouble())
+                    .put("mic_db", ph.micDb.toDouble())
+                    .put("gps_fix", ph.gps.hasFix)
+                    .put("gps_lat", ph.gps.latitude)
+                    .put("gps_lon", ph.gps.longitude)
+                    .put("phone_battery_pct", ph.battery.levelPct)
+                    .put("voice_last_command", app.voiceCommandService.lastCommand.value)
+                    .toString()
+                appendMessage(
+                    AssistantMessage(
+                        role = AssistantRole.TOOL,
+                        text = "s3=${"%.1f".format(tel.sensors.s3Cm)}cm, heading=${ph.imu.azimuthDeg.toInt()}°, pitch=${ph.imu.pitchDeg.toInt()}°, mic=${"%.0f".format(ph.micDb)}dB",
+                        toolBadge = "📡 TASK $stepNum: SENSORS"
+                    )
+                )
+                res
+            }
+            "voice_control" -> {
+                val act = args.optString("action", args.optString("target", "read")).lowercase().trim()
+                val res = onAppAction("voice_control", act)
+                appendMessage(AssistantMessage(role = AssistantRole.TOOL, text = res, toolBadge = "🎤 TASK $stepNum: VOICE AI"))
+                JSONObject().put("status", res).put("last_voice", app.voiceCommandService.lastCommand.value).toString()
+            }
+            "ocr_scan" -> {
+                val matchText = args.optString("match_text", args.optString("target", "")).trim()
+                val panSearch = args.optBoolean("pan_search", false)
+                appendMessage(
+                    AssistantMessage(
+                        role = AssistantRole.TOOL,
+                        text = if (matchText.isNotEmpty()) "Scanning OCR for '$matchText'..." else "Reading live camera OCR...",
+                        toolBadge = "👁️ TASK $stepNum: OCR SCAN"
+                    )
+                )
+                delay(350L)
+                var ov = overlayProvider()
+                var ocr = ov.detectedText.trim()
+                var matched = matchText.isNotEmpty() && ocr.contains(matchText, ignoreCase = true)
+                if (panSearch && matchText.isNotEmpty() && !matched) {
+                    for (pan in listOf(-30f, 30f, 0f)) {
+                        if (missionCancelled) break
+                        bridge.sendServo(ServoCommand(pan = pan, tilt = 5f))
+                        delay(350L)
+                        ov = overlayProvider()
+                        ocr = ov.detectedText.trim()
+                        if (ocr.contains(matchText, ignoreCase = true)) {
+                            matched = true
+                            break
+                        }
+                    }
+                }
+                val tel = bridge.telemetry.value
+                val obsText = if (ocr.isBlank()) "(no text detected)" else ocr.take(160)
+                appendMessage(
+                    AssistantMessage(
+                        role = AssistantRole.TOOL,
+                        text = "OCR=\"$obsText\"${if (matchText.isNotEmpty()) " | match('$matchText')=$matched" else ""}",
+                        toolBadge = if (matched) "✅ OCR MATCHED" else "👁️ OCR RESULT"
+                    )
+                )
+                JSONObject()
+                    .put("ocr_text", ocr.take(200))
+                    .put("match_query", matchText)
+                    .put("matched", matched)
+                    .put("objects", JSONArray(ov.detectedObjects))
+                    .put("ultrasonic_cm", tel.sensors.s3Cm.toDouble())
+                    .toString()
+            }
+            "check_camera" -> {
+                val q = args.optString("target", extractVisionQueryTarget(originalPrompt.lowercase()) ?: "").trim()
+                delay(280L)
+                val ov = overlayProvider()
+                val tel = bridge.telemetry.value
+                val matchedObj = q.isNotEmpty() && (
+                    ov.detectedObjects.any { it.contains(q, ignoreCase = true) } ||
+                        ov.detectedText.contains(q, ignoreCase = true) ||
+                        (ov.recognizedPerson?.contains(q, ignoreCase = true) == true)
+                    )
+                appendMessage(
+                    AssistantMessage(
+                        role = AssistantRole.TOOL,
+                        text = "Camera: objects=${ov.detectedObjects}, ocr=\"${ov.detectedText.take(60)}\", person=${ov.recognizedPerson ?: "none"}",
+                        toolBadge = "👁️ TASK $stepNum: CAMERA"
+                    )
+                )
+                JSONObject()
+                    .put("objects", JSONArray(ov.detectedObjects))
+                    .put("ocr_text", ov.detectedText.take(200))
+                    .put("person", ov.recognizedPerson ?: "")
+                    .put("matched_target", matchedObj)
+                    .put("ultrasonic_cm", tel.sensors.s3Cm.toDouble())
+                    .toString()
+            }
+            "wait_ms" -> {
+                val ms = args.optLong("ms", args.optLong("duration_ms", 1000L)).coerceIn(50L, 15000L)
+                appendMessage(AssistantMessage(role = AssistantRole.TOOL, text = "Waiting ${ms}ms...", toolBadge = "⏱️ TASK $stepNum: WAIT"))
+                delay(ms)
+                JSONObject().put("status", "waited").put("ms", ms).toString()
+            }
+            "servo" -> {
+                val dir = args.optString("direction", args.optString("target", "")).lowercase()
+                val pan = if (args.has("pan")) args.optDouble("pan", 0.0).toFloat() else when (dir) {
+                    "left" -> -45f
+                    "right" -> 45f
+                    else -> 0f
+                }
+                val tilt = args.optDouble("tilt", 5.0).toFloat()
+                bridge.sendServo(ServoCommand(pan = pan.coerceIn(-90f, 90f), tilt = tilt.coerceIn(-45f, 45f)))
+                appendMessage(AssistantMessage(role = AssistantRole.TOOL, text = "Servo pan=${pan.toInt()}° tilt=${tilt.toInt()}°", toolBadge = "🔧 TASK $stepNum: SERVO"))
+                JSONObject().put("status", "ok").put("pan", pan).put("tilt", tilt).toString()
+            }
+            "led" -> {
+                val color = args.optString("color", args.optString("target", "cyan")).lowercase()
+                applyLedColor(color)
+                appendMessage(AssistantMessage(role = AssistantRole.TOOL, text = "LED -> $color", toolBadge = "💡 TASK $stepNum: LED"))
+                JSONObject().put("status", "ok").put("color", color).toString()
+            }
+            "beep" -> {
+                val freq = args.optInt("freq", 980)
+                val ms = args.optInt("ms", 220)
+                bridge.sendBuzzer(freq, ms)
+                appendMessage(AssistantMessage(role = AssistantRole.TOOL, text = "Buzzer ${freq}Hz (${ms}ms)", toolBadge = "🔊 TASK $stepNum: BEEP"))
+                JSONObject().put("status", "ok").toString()
+            }
+            "stop" -> {
+                missionAgent.stopMission()
+                bridge.sendDrive(DriveCommand.STOP)
+                appendMessage(AssistantMessage(role = AssistantRole.TOOL, text = "Motors stopped", toolBadge = "🛑 TASK $stepNum: STOP"))
+                JSONObject().put("status", "stopped").toString()
+            }
+            "navigate" -> {
+                val cmd = args.optString("command", originalPrompt)
+                val ov = overlayProvider()
+                val tel = bridge.telemetry.value
+                val ph = phoneSensorsProvider()
+                startNavigationWithLogs(cmd, ov, tel.sensors.s3Cm, ph.imu.azimuthDeg)
+                JSONObject().put("status", "navigation_started").put("command", cmd).toString()
+            }
+            "switch_vision" -> {
+                val t = args.optString("target", "agent")
+                val res = onAppAction("switch_vision", t)
+                appendMessage(AssistantMessage(role = AssistantRole.TOOL, text = res, toolBadge = "👁️ TASK $stepNum: VISION"))
+                JSONObject().put("status", res).toString()
+            }
+            "run_blockly" -> {
+                val t = args.optString("target", "")
+                val res = onAppAction("run_blockly", t)
+                appendMessage(AssistantMessage(role = AssistantRole.TOOL, text = res, toolBadge = "🧩 TASK $stepNum: BLOCKLY"))
+                JSONObject().put("status", res).toString()
+            }
+            "record_log" -> {
+                val t = args.optString("target", "start")
+                val res = onAppAction("record_log", t)
+                JSONObject().put("status", res).toString()
+            }
+            "send_repl" -> {
+                val c = args.optString("command", "")
+                val res = onAppAction("send_repl", c)
+                appendMessage(AssistantMessage(role = AssistantRole.TOOL, text = "REPL: $c", toolBadge = "💻 TASK $stepNum: REPL"))
+                JSONObject().put("status", res).toString()
+            }
+            else -> JSONObject().put("status", "unknown_tool").toString()
+        }
+    }
+
+    private suspend fun driveForDuration(direction: String, speed: Int, durationMs: Long) {
+        val s = speed.coerceIn(0, 100)
+        val cmd = when (direction) {
+            "back", "reverse", "rev", "backward" -> DriveCommand.arcade(-s, 0)
+            "left" -> DriveCommand.arcade(0, -s)
+            "right" -> DriveCommand.arcade(0, s)
+            "stop" -> DriveCommand.STOP
+            else -> DriveCommand.arcade(s, 0)
+        }
+        if (cmd == DriveCommand.STOP) {
+            bridge.sendDrive(DriveCommand.STOP)
+            return
+        }
+        val endAt = System.currentTimeMillis() + durationMs
+        while (!missionCancelled && System.currentTimeMillis() < endAt) {
+            bridge.sendDrive(cmd)
+            delay(120L)
+        }
+        bridge.sendDrive(DriveCommand.STOP)
+    }
+
+    private suspend fun runOnDeviceGenerativeLlm(prompt: String): Boolean {
+        if (!localLlm.ensureLoaded()) return false
+        val t0 = System.currentTimeMillis()
+        val ov = overlayProvider()
+        val tel = bridge.telemetry.value
+        val ph = phoneSensorsProvider()
+
+        val systemText = """
+            Titan offline robot agent. State: obj=${ov.detectedObjects.take(3)}, ocr="${ov.detectedText.take(40)}", s3=${"%.0f".format(tel.sensors.s3Cm)}cm.
+            For robot actions output ONLY JSON: {"action":"drive|ai_scan|ocr_scan|servo|led|beep|read_sensors|stop|finish","direction":"forward|back|left|right","duration_ms":3000,"target":"","color":"","reply":""}
+            For normal chat reply briefly.
+        """.trimIndent()
+
+        val history = StringBuilder()
+        history.append("<|im_start|>system\n").append(systemText).append("<|im_end|>\n")
+        history.append("<|im_start|>user\n").append(prompt).append("<|im_end|>\n")
+
+        var executedAny = false
+        val maxSteps = 6
+        for (stepIdx in 1..maxSteps) {
+            if (missionCancelled) {
+                bridge.sendDrive(DriveCommand.STOP)
+                return true
+            }
+            val fullPrompt = history.toString() + "<|im_start|>assistant\n"
+            val rawOut = localLlm.generate(fullPrompt, stopOnBalancedJson = true) ?: return executedAny
+            android.util.Log.i("TitanLocalLlm", "Step $stepIdx out=$rawOut")
+
+            val parsed = runCatching {
+                val s = rawOut.indexOf('{')
+                val e = rawOut.lastIndexOf('}')
+                if (s >= 0 && e > s) JSONObject(rawOut.substring(s, e + 1)) else null
+            }.getOrNull()
+
+            if (parsed == null) {
+                respond(rawOut.replace("<|im_end|>", "").trim().ifBlank { "Done." })
+                return true
+            }
+
+            val thought = parsed.optString("thought").takeIf { it.isNotBlank() }
+            if (thought != null) {
+                appendMessage(AssistantMessage(role = AssistantRole.TOOL, text = thought, toolBadge = "🧠 LOCAL LLM TASK $stepIdx"))
+            }
+
+            val action = parsed.optString("action", "finish").lowercase().trim()
+            if (action == "finish" || action == "none") {
+                val reply = parsed.optString("reply").takeIf { it.isNotBlank() } ?: "Mission complete."
+                val elapsed = System.currentTimeMillis() - t0
+                _cloudConfig.value = _cloudConfig.value.copy(lastLatencyMs = elapsed, lastError = null)
+                respond(reply)
+                return true
+            }
+
+            val args = parsed.optJSONObject("args") ?: parsed
+            val obs = executeAgentTool(stepIdx, action, args, prompt)
+            executedAny = true
+
+            history.append("<|im_start|>assistant\n").append(parsed.toString()).append("<|im_end|>\n")
+            history.append("<|im_start|>user\nTOOL_OBSERVATION ($action): $obs\nDecide the next task or emit action=\"finish\".<|im_end|>\n")
+        }
+
+        bridge.sendDrive(DriveCommand.STOP)
+        respond("On-Device Generative LLM reached max step limit ($maxSteps) and stopped safely.")
+        return true
+    }
+
+    private fun buildOpenAiTools(): JSONArray {
         return JSONArray().apply {
-            put(tool("check_camera", "Scan camera YOLO26 + OCR and pan Titan PCB servo to find an object, sign, or person", "target", "Object or text to search for"))
-            put(tool("navigate", "Start autonomous multi-step robot driving mission", "command", "Navigation instruction"))
-            put(tool("drive", "Move robot briefly", "direction", "forward, back, left, or right"))
-            put(tool("servo", "Pan Titan PCB camera servo", "direction", "left, right, or center"))
-            put(tool("led", "Set Titan PCB RGB LED color", "color", "green, cyan, red, gold, or off"))
-            put(tool("beep", "Sound Titan PCB buzzer"))
-            put(tool("stop", "Emergency stop all robot motors"))
-            put(tool("switch_vision", "Switch camera AI mode", "target", "agent, object, finger, face, trained_face, or off"))
-            put(tool("run_blockly", "Run a saved Blockly program by name", "target", "Program name"))
-            put(tool("record_log", "Start or stop telemetry session recording", "target", "start or stop"))
-            put(tool("send_repl", "Execute MicroPython code on Titan PCB ESP32-S3", "command", "Python code snippet"))
+            put(
+                JSONObject().put("type", "function").put(
+                    "function",
+                    JSONObject()
+                        .put("name", "drive")
+                        .put("description", "Send direct motor drive command to Titan PCB for a specific duration_ms, then stop automatically.")
+                        .put(
+                            "parameters",
+                            JSONObject()
+                                .put("type", "object")
+                                .put(
+                                    "properties",
+                                    JSONObject()
+                                        .put("direction", JSONObject().put("type", "string").put("description", "forward, back, left, right, or stop"))
+                                        .put("speed", JSONObject().put("type", "integer").put("description", "Motor speed 0 to 100 (default 48)"))
+                                        .put("duration_ms", JSONObject().put("type", "integer").put("description", "Duration in milliseconds (e.g. 5000 for 5 seconds)"))
+                                )
+                                .put("required", JSONArray().put("direction").put("duration_ms"))
+                        )
+                )
+            )
+            put(
+                JSONObject().put("type", "function").put(
+                    "function",
+                    JSONObject()
+                        .put("name", "set_motors")
+                        .put("description", "Send direct 4-channel motor values m1..m4 (-100..100) for duration_ms, then stop.")
+                        .put(
+                            "parameters",
+                            JSONObject()
+                                .put("type", "object")
+                                .put(
+                                    "properties",
+                                    JSONObject()
+                                        .put("m1", JSONObject().put("type", "integer"))
+                                        .put("m2", JSONObject().put("type", "integer"))
+                                        .put("m3", JSONObject().put("type", "integer"))
+                                        .put("m4", JSONObject().put("type", "integer"))
+                                        .put("duration_ms", JSONObject().put("type", "integer"))
+                                )
+                                .put("required", JSONArray().put("m1").put("m2").put("m3").put("m4").put("duration_ms"))
+                        )
+                )
+            )
+            put(
+                JSONObject().put("type", "function").put(
+                    "function",
+                    JSONObject()
+                        .put("name", "ai_scan")
+                        .put("description", "Scan ALL active AI models at once (YOLO26 objects, OCR text, Face ID/Expression, Hand Gesture, Color/Line tracker, QR/Tag, Depth, Voice, Ultrasonic, IMU).")
+                        .put(
+                            "parameters",
+                            JSONObject()
+                                .put("type", "object")
+                                .put(
+                                    "properties",
+                                    JSONObject()
+                                        .put("mode", JSONObject().put("type", "string").put("description", "all, object, ocr, face, gesture, color, line, qr, or depth"))
+                                        .put("target", JSONObject().put("type", "string").put("description", "Optional object, text, gesture, color, person, or QR string to match"))
+                                        .put("pan_search", JSONObject().put("type", "boolean").put("description", "Pan servo left/right if target is not matched at center"))
+                                )
+                                .put("required", JSONArray())
+                        )
+                )
+            )
+            put(
+                JSONObject().put("type", "function").put(
+                    "function",
+                    JSONObject()
+                        .put("name", "switch_vision")
+                        .put("description", "Activate or switch AI vision models (use 'all' for every AI model simultaneously, or ocr, object, finger, face, face_features, trained_face, color, line, qr, off, or comma-separated list).")
+                        .put(
+                            "parameters",
+                            JSONObject()
+                                .put("type", "object")
+                                .put("properties", JSONObject().put("target", JSONObject().put("type", "string")))
+                                .put("required", JSONArray().put("target"))
+                        )
+                )
+            )
+            put(
+                JSONObject().put("type", "function").put(
+                    "function",
+                    JSONObject()
+                        .put("name", "read_sensors")
+                        .put("description", "Read all live Titan PCB telemetry (ultrasonic, bumpers, I2C, battery, servos) and mobile sensors (IMU, GPS, mic dB, last voice).")
+                        .put("parameters", JSONObject().put("type", "object").put("properties", JSONObject()).put("required", JSONArray()))
+                )
+            )
+            put(
+                JSONObject().put("type", "function").put(
+                    "function",
+                    JSONObject()
+                        .put("name", "voice_control")
+                        .put("description", "Control Voice AI listening ('start', 'stop', or 'read' latest voice command).")
+                        .put(
+                            "parameters",
+                            JSONObject()
+                                .put("type", "object")
+                                .put("properties", JSONObject().put("action", JSONObject().put("type", "string")))
+                                .put("required", JSONArray().put("action"))
+                        )
+                )
+            )
+            put(
+                JSONObject().put("type", "function").put(
+                    "function",
+                    JSONObject()
+                        .put("name", "ocr_scan")
+                        .put("description", "Read live camera OCR text and optionally check if it matches match_text.")
+                        .put(
+                            "parameters",
+                            JSONObject()
+                                .put("type", "object")
+                                .put(
+                                    "properties",
+                                    JSONObject()
+                                        .put("match_text", JSONObject().put("type", "string").put("description", "Optional text/command to match against OCR output"))
+                                        .put("pan_search", JSONObject().put("type", "boolean").put("description", "Pan servo left/right if not found in center"))
+                                )
+                                .put("required", JSONArray())
+                        )
+                )
+            )
+            put(
+                JSONObject().put("type", "function").put(
+                    "function",
+                    JSONObject()
+                        .put("name", "check_camera")
+                        .put("description", "Inspect live YOLO26 objects, OCR text, face recognition, and ultrasonic distance.")
+                        .put(
+                            "parameters",
+                            JSONObject()
+                                .put("type", "object")
+                                .put("properties", JSONObject().put("target", JSONObject().put("type", "string").put("description", "Optional object or text to check")))
+                                .put("required", JSONArray())
+                        )
+                )
+            )
+            put(
+                JSONObject().put("type", "function").put(
+                    "function",
+                    JSONObject()
+                        .put("name", "wait_ms")
+                        .put("description", "Wait/pause for ms milliseconds before the next task.")
+                        .put(
+                            "parameters",
+                            JSONObject()
+                                .put("type", "object")
+                                .put("properties", JSONObject().put("ms", JSONObject().put("type", "integer")))
+                                .put("required", JSONArray().put("ms"))
+                        )
+                )
+            )
+            put(
+                JSONObject().put("type", "function").put(
+                    "function",
+                    JSONObject()
+                        .put("name", "servo")
+                        .put("description", "Move Titan PCB camera servo (direction left/right/center or pan/tilt degrees).")
+                        .put(
+                            "parameters",
+                            JSONObject()
+                                .put("type", "object")
+                                .put(
+                                    "properties",
+                                    JSONObject()
+                                        .put("direction", JSONObject().put("type", "string"))
+                                        .put("pan", JSONObject().put("type", "number"))
+                                        .put("tilt", JSONObject().put("type", "number"))
+                                )
+                                .put("required", JSONArray())
+                        )
+                )
+            )
+            put(
+                JSONObject().put("type", "function").put(
+                    "function",
+                    JSONObject()
+                        .put("name", "led")
+                        .put("description", "Set Titan PCB RGB LED color (green, cyan, red, gold, or off).")
+                        .put(
+                            "parameters",
+                            JSONObject()
+                                .put("type", "object")
+                                .put("properties", JSONObject().put("color", JSONObject().put("type", "string")))
+                                .put("required", JSONArray().put("color"))
+                        )
+                )
+            )
+            put(
+                JSONObject().put("type", "function").put(
+                    "function",
+                    JSONObject()
+                        .put("name", "beep")
+                        .put("description", "Sound Titan PCB buzzer.")
+                        .put("parameters", JSONObject().put("type", "object").put("properties", JSONObject()).put("required", JSONArray()))
+                )
+            )
+            put(
+                JSONObject().put("type", "function").put(
+                    "function",
+                    JSONObject()
+                        .put("name", "stop")
+                        .put("description", "Immediately stop all robot motors.")
+                        .put("parameters", JSONObject().put("type", "object").put("properties", JSONObject()).put("required", JSONArray()))
+                )
+            )
+            put(
+                JSONObject().put("type", "function").put(
+                    "function",
+                    JSONObject()
+                        .put("name", "send_repl")
+                        .put("description", "Execute MicroPython code directly on Titan PCB ESP32-S3.")
+                        .put(
+                            "parameters",
+                            JSONObject()
+                                .put("type", "object")
+                                .put("properties", JSONObject().put("command", JSONObject().put("type", "string")))
+                                .put("required", JSONArray().put("command"))
+                        )
+                )
+            )
+            put(
+                JSONObject().put("type", "function").put(
+                    "function",
+                    JSONObject()
+                        .put("name", "run_blockly")
+                        .put("description", "Run a saved Blockly program by name.")
+                        .put(
+                            "parameters",
+                            JSONObject()
+                                .put("type", "object")
+                                .put("properties", JSONObject().put("target", JSONObject().put("type", "string")))
+                                .put("required", JSONArray().put("target"))
+                        )
+                )
+            )
         }
     }
 
@@ -708,6 +1349,7 @@ class TitanAssistantBrain(
     }
 
     fun shutdown() {
+        localLlm.close()
         tts?.stop()
         tts?.shutdown()
     }

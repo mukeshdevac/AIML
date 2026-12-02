@@ -20,6 +20,9 @@ import android.os.ParcelUuid
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.nio.charset.StandardCharsets
 import java.util.UUID
@@ -59,23 +62,34 @@ class BleTitanClient(
     private val cccdQueue = ArrayDeque<BluetoothGattCharacteristic>()
     private var negotiatedMtuPayload = 180
 
+    private val discoveredMap = LinkedHashMap<String, Pair<BluetoothDevice, BleScannedDevice>>()
+    private val _scannedDevices = MutableStateFlow<List<BleScannedDevice>>(emptyList())
+    val scannedDevices: StateFlow<List<BleScannedDevice>> = _scannedDevices.asStateFlow()
+    private val _scanningFlow = MutableStateFlow(false)
+    val scanningFlow: StateFlow<Boolean> = _scanningFlow.asStateFlow()
+
     fun isConnected(): Boolean = isReady.get() && gatt != null
 
-    fun startConnect() {
+    fun startScan() {
         val bt = adapter
         if (bt == null || !bt.isEnabled) {
             onStatus("Enable Bluetooth on phone first")
+            _scanningFlow.value = false
             return
         }
-        disconnect(notify = false)
         val leScanner = bt.bluetoothLeScanner
         if (leScanner == null) {
             onStatus("BLE scanner unavailable")
+            _scanningFlow.value = false
             return
         }
+        stopScan()
+        discoveredMap.clear()
+        _scannedDevices.value = emptyList()
         scanner = leScanner
         isScanning.set(true)
-        onStatus("Scanning for LOF_TITAN...")
+        _scanningFlow.value = true
+        onStatus("Scanning for available LOF_TITAN...")
 
         val filter = ScanFilter.Builder()
             .setServiceUuid(ParcelUuid(SERVICE_UUID))
@@ -87,18 +101,39 @@ class BleTitanClient(
         runCatching {
             leScanner.startScan(listOf(filter), settings, scanCallback)
         }.onFailure {
-            // Fallback: scan without UUID filter in case of OEM quirks
             runCatching { leScanner.startScan(scanCallback) }
         }
 
         scanTimeoutJob?.cancel()
         scanTimeoutJob = scope.launch {
-            delay(10_000L)
-            if (isScanning.compareAndSet(true, false)) {
-                runCatching { scanner?.stopScan(scanCallback) }
-                onDisconnected("No LOF_TITAN BLE board found")
-            }
+            delay(12_000L)
+            stopScan()
         }
+    }
+
+    fun stopScan() {
+        scanTimeoutJob?.cancel()
+        if (isScanning.compareAndSet(true, false)) {
+            runCatching { scanner?.stopScan(scanCallback) }
+        }
+        _scanningFlow.value = false
+    }
+
+    fun connectToAddress(address: String) {
+        stopScan()
+        disconnect(notify = false)
+        val entry = discoveredMap[address]
+        val dev = entry?.first ?: runCatching { adapter?.getRemoteDevice(address) }.getOrNull()
+        if (dev == null) {
+            onDisconnected("Selected BLE device not found")
+            return
+        }
+        val label = entry?.second?.name ?: dev.name ?: "LOF_TITAN"
+        connectDevice(dev, label)
+    }
+
+    fun startConnect() {
+        startScan()
     }
 
     fun disconnect(notify: Boolean = true) {
@@ -190,16 +225,18 @@ class BleTitanClient(
             val name = dev.name ?: result.scanRecord?.deviceName ?: ""
             val hasSvc = result.scanRecord?.serviceUuids?.any { it.uuid == SERVICE_UUID } == true
             if (hasSvc || name.startsWith("LOF_TITAN", ignoreCase = true)) {
-                if (isScanning.compareAndSet(true, false)) {
-                    scanTimeoutJob?.cancel()
-                    runCatching { scanner?.stopScan(this) }
-                    connectDevice(dev, name.ifEmpty { "LOF_TITAN" })
+                val addr = dev.address ?: return
+                val label = name.ifEmpty { "LOF_TITAN" }
+                synchronized(discoveredMap) {
+                    discoveredMap[addr] = dev to BleScannedDevice(label, addr, result.rssi)
+                    _scannedDevices.value = discoveredMap.values.map { it.second }
                 }
             }
         }
 
         override fun onScanFailed(errorCode: Int) {
             isScanning.set(false)
+            _scanningFlow.value = false
             onDisconnected("BLE scan failed ($errorCode)")
         }
     }

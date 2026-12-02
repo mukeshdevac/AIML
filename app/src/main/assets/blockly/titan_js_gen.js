@@ -296,12 +296,88 @@ window.registerTitanJsGenerators = function() {
     return `TitanAndroid.onStatus('LCD: ' + String(${txt}));\n`;
   };
 
-  jsGen.forBlock['titan_oled_clear'] = function() {
-    return `TitanAndroid.onStatus('OLED cleared');\n`;
+  jsGen.forBlock['titan_oled_init'] = function(block) {
+    const type = block.getFieldValue('TYPE') || 'SH1106';
+    const isSh = type === 'SH1106' ? 'True' : 'False';
+    return `__evalTitan("import framebuf\\nclass _O(framebuf.FrameBuffer):\\n def __init__(s,sh=True):\\n  s.sh=sh;s.b=bytearray(1024);super().__init__(s.b,128,64,framebuf.MONO_VLSB);s.c=lambda d:i2c.writeto(0x3C,bytes([0,d]));[s.c(x) for x in (0xAE,0x20,0x00,0xA1,0xC8,0x81,0xCF,0xAF)]\\n def show(s):\\n  for p in range(8):s.c(0xB0+p);s.c(0x02 if s.sh else 0x00);s.c(0x10);i2c.writeto(0x3C,b'\\\\x40'+s.b[p*128:(p+1)*128])\\n def invert(s,v):s.c(0xA7 if v else 0xA6)\\n def contrast(s,v):s.c(0x81);s.c(v&255)\\noled=_O(${isSh});oled.fill(0);oled.show()");\nTitanAndroid.onStatus('OLED (${type}) ready');\n`;
   };
 
-  jsGen.forBlock['titan_oled_print_custom'] = function(block) {
+  jsGen.forBlock['titan_oled_spi_init'] = function() {
+    return `TitanAndroid.onStatus('OLED SPI ready');\n`;
+  };
+
+  jsGen.forBlock['titan_oled_contrast'] = function(block) {
+    const val = jsGen.valueToCode(block, 'CONTRAST', Order.NONE) || '255';
+    return `__evalTitan("oled.contrast(int(" + Number(${val}) + "))");\n`;
+  };
+
+  jsGen.forBlock['titan_oled_invert'] = function(block) {
+    const inv = block.getFieldValue('INVERT') === 'True' ? 'True' : 'False';
+    return `__evalTitan("oled.invert(${inv})");\n`;
+  };
+
+  jsGen.forBlock['titan_oled_print'] = function(block) {
     const txt = jsGen.valueToCode(block, 'TEXT', Order.NONE) || "''";
-    return `TitanAndroid.onStatus('OLED: ' + String(${txt}));\n`;
+    const x = Number(block.getFieldValue('X') || 0);
+    const y = Number(block.getFieldValue('Y') || 0);
+    return `__evalTitan("oled.text(" + JSON.stringify(String(${txt})) + ", ${x}, ${y}, 1);oled.show()");\nTitanAndroid.onStatus('OLED: ' + String(${txt}));\n`;
+  };
+
+  jsGen.forBlock['titan_oled_text'] = jsGen.forBlock['titan_oled_print'];
+
+  jsGen.forBlock['titan_oled_print_custom'] = function(block) {
+    const label = jsGen.valueToCode(block, 'LABEL', Order.NONE) || "''";
+    const value = jsGen.valueToCode(block, 'VALUE', Order.NONE) || "''";
+    const x = Number(block.getFieldValue('X') || 0);
+    const y = Number(block.getFieldValue('Y') || 0);
+    return `__evalTitan("oled.text(" + JSON.stringify(String(${label}) + ': ' + String(${value})) + ", ${x}, ${y}, 1);oled.show()");\nTitanAndroid.onStatus('OLED: ' + String(${label}) + ': ' + String(${value}));\n`;
+  };
+
+  jsGen.forBlock['titan_oled_draw_line'] = function(block) {
+    const x1 = Number(block.getFieldValue('X1') || 0);
+    const y1 = Number(block.getFieldValue('Y1') || 0);
+    const x2 = Number(block.getFieldValue('X2') || 127);
+    const y2 = Number(block.getFieldValue('Y2') || 63);
+    const col = Number(block.getFieldValue('COLOR') || 1);
+    return `__evalTitan("oled.line(${x1},${y1},${x2},${y2},${col});oled.show()");\n`;
+  };
+
+  jsGen.forBlock['titan_oled_draw_rect'] = function(block) {
+    const x = Number(block.getFieldValue('X') || 0);
+    const y = Number(block.getFieldValue('Y') || 0);
+    const w = Number(block.getFieldValue('W') || 30);
+    const h = Number(block.getFieldValue('H') || 20);
+    const fn = block.getFieldValue('FILL') === '1' ? 'fill_rect' : 'rect';
+    return `__evalTitan("oled.${fn}(${x},${y},${w},${h},1);oled.show()");\n`;
+  };
+
+  jsGen.forBlock['titan_oled_draw_circle'] = function(block) {
+    const x = Number(block.getFieldValue('X') || 64);
+    const y = Number(block.getFieldValue('Y') || 32);
+    const r = Number(block.getFieldValue('R') || 10);
+    return `__evalTitan("oled.rect(${x - r},${y - r},${r * 2},${r * 2},1);oled.show()");\n`;
+  };
+
+  jsGen.forBlock['titan_oled_clear'] = function() {
+    return `__evalTitan("oled.fill(0);oled.show()");\nTitanAndroid.onStatus('OLED cleared');\n`;
+  };
+
+  jsGen.forBlock['titan_oled_show'] = function() {
+    return `__evalTitan("oled.show()");\n`;
+  };
+
+  jsGen.forBlock['titan_oled_show_sensor'] = function(block) {
+    const pin = Number(block.getFieldValue('SENSOR') || 2);
+    const x = Number(block.getFieldValue('X') || 0);
+    const y = Number(block.getFieldValue('Y') || 0);
+    return `__evalTitan("oled.text('S${pin}:'+str(ADC(Pin(${pin})).read()),${x},${y},1);oled.show()");\n`;
+  };
+
+  jsGen.forBlock['titan_amg8833_oled_heatmap'] = function() {
+    return `TitanAndroid.onStatus('AMG8833 Heatmap -> OLED');\n`;
+  };
+
+  jsGen.forBlock['titan_pulse_oled_ecg'] = function() {
+    return `TitanAndroid.onStatus('Pulse ECG -> OLED');\n`;
   };
 };

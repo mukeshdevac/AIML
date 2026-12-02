@@ -56,6 +56,11 @@ data class VisionOverlayState(
     val depthObjects: List<DepthObjectEstimate> = emptyList(),
     val fixatedObjectLabel: String? = null,
     val activeZoomRatio: Float = 1.0f,
-    val depthScanMode: String = ""
+    val depthScanMode: String = "",
+    val detectedColor: String? = null,
+    val colorPosition: String? = null,
+    val linePosition: String? = null,
+    val lineErrorPct: Int = 0,
+    val detectedQrText: String = ""
 )
 

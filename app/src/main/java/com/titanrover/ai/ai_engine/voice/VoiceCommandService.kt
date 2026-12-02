@@ -34,6 +34,9 @@ class VoiceCommandService(private val context: Context) {
     private val _lastCommand = MutableStateFlow("")
     val lastCommand: StateFlow<String> = _lastCommand.asStateFlow()
 
+    private val _liveLevel = MutableStateFlow(0f)
+    val liveLevel: StateFlow<Float> = _liveLevel.asStateFlow()
+
     @Volatile
     var customAudioClassifier: ((FloatArray) -> String?)? = null
 
@@ -49,7 +52,7 @@ class VoiceCommandService(private val context: Context) {
         }
 
         val sampleRate = 16000
-        val chunkSamples = 1600 // 100ms chunks
+        val chunkSamples = 800 // 50ms chunks for fast VAD response
         val minBuf = AudioRecord.getMinBufferSize(
             sampleRate,
             AudioFormat.CHANNEL_IN_MONO,
@@ -72,7 +75,7 @@ class VoiceCommandService(private val context: Context) {
         listenJob = scope.launch {
             moonshine.init()
             val pcmBuf = ShortArray(chunkSamples)
-            val speechBuffer = ArrayList<Float>(sampleRate * 3)
+            val speechBuffer = ArrayList<Float>((sampleRate * 1.6f).toInt())
             var inSpeech = false
             var silenceChunks = 0
 
@@ -88,8 +91,9 @@ class VoiceCommandService(private val context: Context) {
                         sumSq += s * s
                     }
                     val rms = sqrt(sumSq / read).toFloat()
+                    _liveLevel.value = (rms * 6f).coerceIn(0f, 1f)
 
-                    if (rms > 0.025f) {
+                    if (rms > 0.022f) {
                         inSpeech = true
                         silenceChunks = 0
                     } else if (inSpeech) {
@@ -102,10 +106,10 @@ class VoiceCommandService(private val context: Context) {
                         }
                     }
 
-                    val maxReached = speechBuffer.size >= sampleRate * 2 // 2.0s max utterance
-                    val endOfUtterance = inSpeech && (silenceChunks >= 4 || maxReached)
+                    val maxReached = speechBuffer.size >= (sampleRate * 1.6f).toInt() // 1.6s max utterance
+                    val endOfUtterance = inSpeech && (silenceChunks >= 3 || maxReached)
                     if (endOfUtterance) {
-                        if (speechBuffer.size >= 4000) { // >= 250ms of speech
+                        if (speechBuffer.size >= 3200) { // >= 200ms of speech
                             val samples = speechBuffer.toFloatArray()
                             val custom = customAudioClassifier
                             val text = if (custom != null) {
@@ -139,6 +143,7 @@ class VoiceCommandService(private val context: Context) {
         listenJob?.cancel()
         listenJob = null
         _isListening.value = false
+        _liveLevel.value = 0f
     }
 
     fun destroy() {

@@ -51,6 +51,47 @@ import com.titanrover.ai.ai_engine.VisionOverlayState
 import java.util.concurrent.ExecutorService
 
 @Composable
+fun HeadlessCameraAnalyzer(
+    imageAnalyzer: ImageAnalysis.Analyzer,
+    analysisExecutor: ExecutorService
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val hasCamera = remember {
+        ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+            PackageManager.PERMISSION_GRANTED
+    }
+
+    DisposableEffect(lifecycleOwner, hasCamera) {
+        if (!hasCamera) return@DisposableEffect onDispose {}
+        var boundProvider: ProcessCameraProvider? = null
+        val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
+        cameraProviderFuture.addListener({
+            runCatching {
+                val provider = cameraProviderFuture.get()
+                @Suppress("DEPRECATION")
+                val analysis = ImageAnalysis.Builder()
+                    .setTargetResolution(android.util.Size(480, 360))
+                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                    .build()
+                    .also { it.setAnalyzer(analysisExecutor, imageAnalyzer) }
+                provider.unbindAll()
+                provider.bindToLifecycle(
+                    lifecycleOwner,
+                    CameraSelector.DEFAULT_BACK_CAMERA,
+                    analysis
+                )
+                boundProvider = provider
+            }
+        }, ContextCompat.getMainExecutor(context))
+
+        onDispose {
+            runCatching { boundProvider?.unbindAll() }
+        }
+    }
+}
+
+@Composable
 fun CameraOverlayView(
     overlayState: VisionOverlayState,
     imageAnalyzer: ImageAnalysis.Analyzer,

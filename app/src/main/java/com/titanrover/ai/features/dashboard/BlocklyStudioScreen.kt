@@ -1,6 +1,8 @@
 package com.titanrover.ai.features.dashboard
 
 import android.annotation.SuppressLint
+import android.os.Handler
+import android.os.Looper
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
@@ -10,6 +12,7 @@ import android.webkit.WebViewClient
 import androidx.camera.core.ImageAnalysis
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +21,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,22 +29,27 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import kotlin.math.roundToInt
 import com.titanrover.ai.ai_engine.VisionOverlayState
 import com.titanrover.ai.blockly.BlocklyProgram
 import org.json.JSONObject
@@ -55,10 +64,14 @@ fun BlocklyStudioScreen(
     isVoiceListening: Boolean,
     lastVoiceCommand: String,
     showCameraPopup: Boolean,
+    showVoicePopup: Boolean,
+    voiceModelName: String,
+    voiceLiveLevel: Float,
     overlayState: VisionOverlayState,
     imageAnalyzer: ImageAnalysis.Analyzer,
     analysisExecutor: ExecutorService,
     liveStateJsonProvider: () -> String,
+    customModelsJsonProvider: () -> String = { "{}" },
     onSetMotors: (dir: String, speed: Int) -> Unit,
     onSetMotorChannels: (m1: Int, m2: Int, m3: Int, m4: Int) -> Unit,
     onSetServo: (axis: String, angle: Float) -> Unit,
@@ -68,16 +81,26 @@ fun BlocklyStudioScreen(
     onEvalTitanRepl: (code: String) -> String,
     onPrepareCameraAi: (capsCsv: String) -> Unit,
     onCloseCameraAi: () -> Unit,
+    onPrepareVoiceAi: (modelSpec: String) -> Unit,
+    onCloseVoiceAi: () -> Unit,
     onStatusUpdate: (String) -> Unit,
     onRunStateChange: (Boolean) -> Unit,
     onSaveWorkspaceJson: (String) -> Unit,
-    onToggleVoice: () -> Unit,
+    onAutoSaveWorkspaceJson: (String) -> Unit = {},
     onTriggerCloudApi: () -> Unit,
     onEngageEStop: () -> Unit,
     onExitFullScreen: () -> Unit
 ) {
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var pageLoaded by remember { mutableStateOf(false) }
+    var lastLoadedProgramId by remember { mutableStateOf<String?>(null) }
+
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    var popupOffsetX by remember { mutableFloatStateOf(0f) }
+    var popupOffsetY by remember { mutableFloatStateOf(0f) }
+    var voicePopupOffsetX by remember { mutableFloatStateOf(0f) }
+    var voicePopupOffsetY by remember { mutableFloatStateOf(0f) }
+    var popupScale by remember { mutableFloatStateOf(1f) }
 
     val jsBridge = remember {
         object {
@@ -85,43 +108,97 @@ fun BlocklyStudioScreen(
             fun getLiveStateJson(): String = liveStateJsonProvider()
 
             @JavascriptInterface
-            fun setMotors(dir: String, speed: Int) = onSetMotors(dir, speed)
+            fun setMotors(dir: String, speed: Int) {
+                android.util.Log.i("BlocklyCmd", "setMotors($dir, $speed)")
+                onSetMotors(dir, speed)
+            }
 
             @JavascriptInterface
-            fun setMotorChannels(m1: Int, m2: Int, m3: Int, m4: Int) = onSetMotorChannels(m1, m2, m3, m4)
+            fun setMotorChannels(m1: Int, m2: Int, m3: Int, m4: Int) {
+                android.util.Log.i("BlocklyCmd", "setMotorChannels($m1, $m2, $m3, $m4)")
+                onSetMotorChannels(m1, m2, m3, m4)
+            }
 
             @JavascriptInterface
-            fun setServo(axis: String, angle: Float) = onSetServo(axis, angle)
+            fun setServo(axis: String, angle: Float) {
+                android.util.Log.i("BlocklyCmd", "setServo($axis, $angle)")
+                onSetServo(axis, angle)
+            }
 
             @JavascriptInterface
-            fun playBuzzer(freq: Int, ms: Int) = onPlayBuzzer(freq, ms)
+            fun playBuzzer(freq: Int, ms: Int) {
+                android.util.Log.i("BlocklyCmd", "playBuzzer($freq, $ms)")
+                onPlayBuzzer(freq, ms)
+            }
 
             @JavascriptInterface
-            fun setLed(color: String) = onSetLed(color)
+            fun setLed(color: String) {
+                android.util.Log.i("BlocklyCmd", "setLed($color)")
+                onSetLed(color)
+            }
 
             @JavascriptInterface
-            fun setLedRgb(r: Int, g: Int, b: Int, on: Boolean) = onSetLedRgb(r, g, b, on)
+            fun setLedRgb(r: Int, g: Int, b: Int, on: Boolean) {
+                android.util.Log.i("BlocklyCmd", "setLedRgb($r, $g, $b, $on)")
+                onSetLedRgb(r, g, b, on)
+            }
 
             @JavascriptInterface
             fun evalTitan(code: String): String = onEvalTitanRepl(code)
 
             @JavascriptInterface
-            fun prepareCameraAi(capsCsv: String) = onPrepareCameraAi(capsCsv)
+            fun prepareCameraAi(capsCsv: String) {
+                android.util.Log.i("BlocklyCmd", "prepareCameraAi($capsCsv)")
+                mainHandler.post { onPrepareCameraAi(capsCsv) }
+            }
 
             @JavascriptInterface
-            fun closeCameraAi() = onCloseCameraAi()
+            fun closeCameraAi() {
+                mainHandler.post { onCloseCameraAi() }
+            }
 
             @JavascriptInterface
-            fun askCloudAi() = onTriggerCloudApi()
+            fun prepareVoiceAi(modelSpec: String) {
+                android.util.Log.i("BlocklyCmd", "prepareVoiceAi($modelSpec)")
+                mainHandler.post { onPrepareVoiceAi(modelSpec) }
+            }
 
             @JavascriptInterface
-            fun onStatus(msg: String) = onStatusUpdate(msg)
+            fun closeVoiceAi() {
+                mainHandler.post { onCloseVoiceAi() }
+            }
+
+            @JavascriptInterface
+            fun askCloudAi() = mainHandler.post { onTriggerCloudApi() }
+
+            @JavascriptInterface
+            fun onStatus(msg: String) = mainHandler.post { onStatusUpdate(msg) }
+
+            @JavascriptInterface
+            fun autoSaveWorkspace(json: String) = mainHandler.post { onAutoSaveWorkspaceJson(json) }
+
+            @JavascriptInterface
+            fun getCustomModelsJson(): String = customModelsJsonProvider()
+        }
+    }
+
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose {
+            onCloseCameraAi()
+            onCloseVoiceAi()
         }
     }
 
     LaunchedEffect(program.id, pageLoaded) {
         val wv = webViewRef ?: return@LaunchedEffect
         if (!pageLoaded) return@LaunchedEffect
+        // Do not reload the live WebView workspace when auto-save promotes premade_X -> autosave_premade_X
+        if (lastLoadedProgramId != null && program.id == "autosave_$lastLoadedProgramId") {
+            lastLoadedProgramId = program.id
+            return@LaunchedEffect
+        }
+        lastLoadedProgramId = program.id
+        wv.evaluateJavascript("window.refreshCustomModels && window.refreshCustomModels();", null)
         val wsJson = program.workspaceJson
         if (!wsJson.isNullOrBlank()) {
             wv.evaluateJavascript("window.loadWorkspaceJson(${JSONObject.quote(wsJson)});", null)
@@ -145,7 +222,24 @@ fun BlocklyStudioScreen(
         ) {
             OutlinedButton(
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                onClick = onExitFullScreen
+                onClick = {
+                    val wv = webViewRef
+                    if (wv != null) {
+                        wv.evaluateJavascript("window.exportWorkspaceJson();") { res ->
+                            val unquoted = try {
+                                JSONObject("{\"v\":$res}").getString("v")
+                            } catch (_: Exception) {
+                                res
+                            }
+                            if (!unquoted.isNullOrBlank()) {
+                                onAutoSaveWorkspaceJson(unquoted)
+                            }
+                            onExitFullScreen()
+                        }
+                    } else {
+                        onExitFullScreen()
+                    }
+                }
             ) {
                 Text("Back", style = MaterialTheme.typography.labelSmall)
             }
@@ -203,11 +297,6 @@ fun BlocklyStudioScreen(
                     }
                 }
             ) { Text("Save", style = MaterialTheme.typography.labelSmall) }
-
-            OutlinedButton(
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                onClick = onToggleVoice
-            ) { Text(if (isVoiceListening) "Mic" else "Mic-", style = MaterialTheme.typography.labelSmall) }
 
             Button(
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
@@ -275,11 +364,21 @@ fun BlocklyStudioScreen(
             )
 
             if (showCameraPopup) {
+                val cardWidthDp = (235f * popupScale).dp
+                val previewHeightDp = (165f * popupScale).dp
                 Card(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
+                        .offset { IntOffset(popupOffsetX.roundToInt(), popupOffsetY.roundToInt()) }
                         .padding(10.dp)
-                        .width(235.dp),
+                        .width(cardWidthDp)
+                        .pointerInput(Unit) {
+                            detectTransformGestures { _, pan, zoom, _ ->
+                                popupOffsetX += pan.x
+                                popupOffsetY += pan.y
+                                popupScale = (popupScale * zoom).coerceIn(0.65f, 2.2f)
+                            }
+                        },
                     shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(1.5.dp, TitanColors.CyberCyan),
                     colors = CardDefaults.cardColors(containerColor = Color(0xEE0B1220))
@@ -290,17 +389,20 @@ fun BlocklyStudioScreen(
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "LIVE CAMERA AI",
+                                text = "⠿ ${overlayState.projectName.ifBlank { "LIVE CAMERA AI" }}",
                                 color = TitanColors.CyberCyan,
                                 style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
                             )
                             Button(
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = TitanColors.SafetyRed),
                                 onClick = {
                                     webViewRef?.evaluateJavascript("window.stopWorkspaceProgram();", null)
@@ -314,7 +416,7 @@ fun BlocklyStudioScreen(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(165.dp)
+                                .height(previewHeightDp)
                         ) {
                             CameraOverlayView(
                                 overlayState = overlayState,
@@ -329,11 +431,82 @@ fun BlocklyStudioScreen(
                             }
                             overlayState.faceFeatureLabel?.let { add("Face: $it") }
                             overlayState.recognizedPerson?.let { add("ID: $it") }
+                            overlayState.detectedText.takeIf { it.isNotBlank() }?.let { add("Text: ${it.take(32)}") }
+                            overlayState.detectedColor?.let { c -> add("Color: $c (${overlayState.colorPosition ?: ""})") }
+                            overlayState.linePosition?.let { add("Line: $it (${overlayState.lineErrorPct}%)") }
+                            overlayState.detectedQrText.takeIf { it.isNotBlank() }?.let { add("QR: ${it.take(24)}") }
                         }.joinToString(" | ").ifEmpty { "Scanning..." }
                         Text(
                             text = liveTags,
                             color = Color.White,
                             style = MaterialTheme.typography.labelSmall,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            if (showVoicePopup) {
+                Card(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .offset { IntOffset(voicePopupOffsetX.roundToInt(), voicePopupOffsetY.roundToInt()) }
+                        .padding(14.dp)
+                        .width(290.dp)
+                        .pointerInput(Unit) {
+                            detectTransformGestures { _, pan, _, _ ->
+                                voicePopupOffsetX += pan.x
+                                voicePopupOffsetY += pan.y
+                            }
+                        },
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.5.dp, TitanColors.NeonEmerald),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xF00B1220))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "⠿ 🎤 $voiceModelName",
+                                color = TitanColors.NeonEmerald,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Button(
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = TitanColors.SafetyRed),
+                                onClick = {
+                                    webViewRef?.evaluateJavascript("window.stopWorkspaceProgram();", null)
+                                    onCloseVoiceAi()
+                                    onRunStateChange(false)
+                                }
+                            ) {
+                                Text("Stop", style = MaterialTheme.typography.labelSmall, color = Color.White, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        LinearProgressIndicator(
+                            progress = { voiceLiveLevel.coerceIn(0.04f, 1f) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp),
+                            color = if (voiceLiveLevel > 0.12f) TitanColors.NeonEmerald else TitanColors.CyberCyan,
+                            trackColor = Color(0xFF1E293B)
+                        )
+                        Text(
+                            text = if (lastVoiceCommand.isNotBlank()) "“$lastVoiceCommand”" else if (isVoiceListening) "Listening... speak command" else "Starting mic...",
+                            color = Color.White,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )

@@ -245,6 +245,16 @@ object PremadeBlocklyProjects {
             isPremade = true
         ),
         BlocklyProgram(
+            id = "premade_multi_model_ai",
+            name = "RF-DETR vs YOLOv12 Explorer",
+            category = "Object AI",
+            tagline = "Compare RF-DETR (Transformer) & YOLOv12 (Area-Attention) object detection blocks side by side!",
+            difficulty = "Intermediate",
+            age = "10+",
+            rating = 4.9f,
+            isPremade = true
+        ),
+        BlocklyProgram(
             id = "premade_tilt_imu",
             name = "Mobile IMU Tilt Pilot",
             category = "Mobile Sensors",

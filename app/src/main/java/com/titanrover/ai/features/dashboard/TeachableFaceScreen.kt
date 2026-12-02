@@ -33,8 +33,23 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.titanrover.ai.ai_engine.teachable.ImportedModelInfo
 import com.titanrover.ai.ai_engine.teachable.SavedFaceModel
+import com.titanrover.ai.ai_engine.teachable.SavedObjectModel
 import com.titanrover.ai.ai_engine.teachable.TeachableModelSnapshot
+import com.titanrover.ai.ai_engine.teachable.TeachableObjectSnapshot
 import com.titanrover.ai.ai_engine.teachable.TrainingProgress
+
+private data class TrainerClassItem(
+    val id: String,
+    val name: String,
+    val sampleCount: Int
+)
+
+private data class SavedModelItem(
+    val id: String,
+    val name: String,
+    val classCount: Int,
+    val accuracyPct: Float
+)
 
 @Composable
 fun TeachableFaceScreen(
@@ -57,8 +72,26 @@ fun TeachableFaceScreen(
     onImportExternalModel: (Uri) -> Unit,
     onActivateExternalModel: (ImportedModelInfo?) -> Unit,
     onDeleteExternalModel: (String) -> Unit,
-    onRunLiveRecognition: () -> Unit
+    onRunLiveRecognition: () -> Unit,
+    objectSnapshot: TeachableObjectSnapshot = TeachableObjectSnapshot(),
+    savedObjectModels: List<SavedObjectModel> = emptyList(),
+    objectTrainingProgress: TrainingProgress = TrainingProgress(),
+    objectTrainerStatus: String = "",
+    onAddObjectClass: (String) -> Unit = {},
+    onRemoveObjectClass: (String) -> Unit = {},
+    onCaptureObjectFromCamera: (String) -> Unit = {},
+    onUploadObjectPhotos: (String, List<Uri>) -> Unit = { _, _ -> },
+    onTrainObjectModel: (epochs: Int, learningRate: Float) -> Unit = { _, _ -> },
+    onSaveTrainedObjectModel: (String) -> Unit = {},
+    onLoadSavedObjectModel: (String) -> Unit = {},
+    onDeleteSavedObjectModel: (String) -> Unit = {},
+    onDownloadObjectToStorage: (name: String, modelId: String?) -> Unit = { _, _ -> },
+    onExportObjectToUri: (Uri, String?) -> Unit = { _, _ -> },
+    onRunObjectLiveRecognition: () -> Unit = {}
 ) {
+    var trainerMode by remember { mutableIntStateOf(0) } // 0 = Face Recognition, 1 = Object Detection
+    val isObjectMode = trainerMode == 1
+
     var newClassName by remember { mutableStateOf("") }
     var saveModelName by remember { mutableStateOf("") }
     var activeUploadClassId by remember { mutableStateOf<String?>(null) }
@@ -67,7 +100,10 @@ fun TeachableFaceScreen(
     val exportFilePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
-        if (uri != null) onExportToUri(uri, pendingExportModelId)
+        if (uri != null) {
+            if (isObjectMode) onExportObjectToUri(uri, pendingExportModelId)
+            else onExportToUri(uri, pendingExportModelId)
+        }
     }
 
     val modelFilePicker = rememberLauncherForActivityResult(
@@ -83,11 +119,47 @@ fun TeachableFaceScreen(
     ) { uris ->
         val targetId = activeUploadClassId
         if (targetId != null && uris.isNotEmpty()) {
-            onUploadPhotos(targetId, uris)
+            if (isObjectMode) onUploadObjectPhotos(targetId, uris)
+            else onUploadPhotos(targetId, uris)
         }
     }
 
+    val activeClasses = if (isObjectMode) {
+        objectSnapshot.classes.map { TrainerClassItem(it.id, it.name, it.embeddings.size) }
+    } else {
+        snapshot.classes.map { TrainerClassItem(it.id, it.name, it.embeddings.size) }
+    }
+    val activeSavedModels = if (isObjectMode) {
+        savedObjectModels.map { SavedModelItem(it.id, it.name, it.snapshot.classes.size, it.snapshot.finalAccuracyPct) }
+    } else {
+        savedModels.map { SavedModelItem(it.id, it.name, it.snapshot.classes.size, it.snapshot.finalAccuracyPct) }
+    }
+    val activeProgress = if (isObjectMode) objectTrainingProgress else trainingProgress
+    val activeStatus = if (isObjectMode) objectTrainerStatus else trainerStatus
+    val activeIsTrained = if (isObjectMode) objectSnapshot.isTrained else snapshot.isTrained
+    val activeEpochs = if (isObjectMode) objectSnapshot.epochs else snapshot.epochs
+    val activeAcc = if (isObjectMode) objectSnapshot.finalAccuracyPct else snapshot.finalAccuracyPct
+
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // 2-Option Trainer Mode Switcher: Face Recognition vs Object Detection
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            FilterChip(
+                selected = trainerMode == 0,
+                onClick = { trainerMode = 0 },
+                label = { Text("Face Recognition", fontWeight = FontWeight.Bold) },
+                modifier = Modifier.weight(1f)
+            )
+            FilterChip(
+                selected = trainerMode == 1,
+                onClick = { trainerMode = 1 },
+                label = { Text("Object Detection", fontWeight = FontWeight.Bold) },
+                modifier = Modifier.weight(1f)
+            )
+        }
+
         Card(
             colors = CardDefaults.cardColors(containerColor = TitanColors.CardSurface),
             border = BorderStroke(1.dp, TitanColors.CardBorder),
@@ -95,13 +167,21 @@ fun TeachableFaceScreen(
         ) {
             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "OpenCV LBPH + Neural Weights Face Trainer",
+                    text = if (isObjectMode) {
+                        "Custom Object Detection Trainer (Visual Classifier)"
+                    } else {
+                        "OpenCV LBPH + Neural Weights Face Trainer"
+                    },
                     style = MaterialTheme.typography.titleSmall,
                     color = TitanColors.CyberCyan,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "Add person classes, capture or upload samples, tune epochs & learning rate, then train neural weights.",
+                    text = if (isObjectMode) {
+                        "Add object classes, capture or upload photos, train weights, save by Model Name — saved models appear as blocks in Blockly!"
+                    } else {
+                        "Add person classes, capture or upload samples, tune epochs & learning rate, then train neural weights."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = TitanColors.MutedText
                 )
@@ -113,14 +193,14 @@ fun TeachableFaceScreen(
                     OutlinedTextField(
                         value = newClassName,
                         onValueChange = { newClassName = it },
-                        label = { Text("Person / Class Name") },
+                        label = { Text(if (isObjectMode) "Object Class Name" else "Person / Class Name") },
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
                     Button(
                         onClick = {
                             if (newClassName.isNotBlank()) {
-                                onAddClass(newClassName)
+                                if (isObjectMode) onAddObjectClass(newClassName) else onAddClass(newClassName)
                                 newClassName = ""
                             }
                         }
@@ -129,7 +209,7 @@ fun TeachableFaceScreen(
             }
         }
 
-        snapshot.classes.forEach { cls ->
+        activeClasses.forEach { cls ->
             Card(
                 colors = CardDefaults.cardColors(containerColor = TitanColors.CardSurface),
                 border = BorderStroke(1.dp, TitanColors.CardBorder),
@@ -144,18 +224,22 @@ fun TeachableFaceScreen(
                         Column {
                             Text(cls.name, style = MaterialTheme.typography.titleSmall, color = Color.White)
                             Text(
-                                text = "${cls.embeddings.size} LBPH/HOG face samples",
+                                text = if (isObjectMode) "${cls.sampleCount} object samples" else "${cls.sampleCount} LBPH/HOG face samples",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TitanColors.NeonEmerald
                             )
                         }
-                        OutlinedButton(onClick = { onRemoveClass(cls.id) }) {
+                        OutlinedButton(onClick = {
+                            if (isObjectMode) onRemoveObjectClass(cls.id) else onRemoveClass(cls.id)
+                        }) {
                             Text("Remove", color = TitanColors.SafetyRed)
                         }
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { onCaptureFromCamera(cls.id) }) {
+                        Button(onClick = {
+                            if (isObjectMode) onCaptureObjectFromCamera(cls.id) else onCaptureFromCamera(cls.id)
+                        }) {
                             Text("Take Picture (Cam)")
                         }
                         OutlinedButton(onClick = {
@@ -204,47 +288,52 @@ fun TeachableFaceScreen(
                     }
                 }
 
-                if (trainingProgress.isTraining || trainingProgress.currentEpoch > 0) {
+                if (activeProgress.isTraining || activeProgress.currentEpoch > 0) {
                     LinearProgressIndicator(
                         progress = {
-                            (trainingProgress.currentEpoch.toFloat() / trainingProgress.totalEpochs.coerceAtLeast(1))
+                            (activeProgress.currentEpoch.toFloat() / activeProgress.totalEpochs.coerceAtLeast(1))
                                 .coerceIn(0f, 1f)
                         },
                         modifier = Modifier.fillMaxWidth()
                     )
                     Text(
-                        text = "Epoch ${trainingProgress.currentEpoch}/${trainingProgress.totalEpochs} | Loss: ${"%.3f".format(trainingProgress.loss)} | Acc: ${trainingProgress.accuracyPct.toInt()}%",
+                        text = "Epoch ${activeProgress.currentEpoch}/${activeProgress.totalEpochs} | Loss: ${"%.3f".format(activeProgress.loss)} | Acc: ${activeProgress.accuracyPct.toInt()}%",
                         style = MaterialTheme.typography.labelMedium,
                         color = TitanColors.NeonEmerald
                     )
                 }
 
                 Text(
-                    text = "Model: ${if (snapshot.isTrained) "TRAINED (${snapshot.epochs} epochs, Acc ${snapshot.finalAccuracyPct.toInt()}%)" else "Needs Training"}",
+                    text = "Model: ${if (activeIsTrained) "TRAINED ($activeEpochs epochs, Acc ${activeAcc.toInt()}%)" else "Needs Training"}",
                     style = MaterialTheme.typography.titleSmall,
-                    color = if (snapshot.isTrained) TitanColors.NeonEmerald else TitanColors.SolarAmber
+                    color = if (activeIsTrained) TitanColors.NeonEmerald else TitanColors.SolarAmber
                 )
-                if (trainerStatus.isNotEmpty()) {
-                    Text(trainerStatus, style = MaterialTheme.typography.bodySmall, color = Color.LightGray)
+                if (activeStatus.isNotEmpty()) {
+                    Text(activeStatus, style = MaterialTheme.typography.bodySmall, color = Color.LightGray)
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
-                        enabled = !trainingProgress.isTraining && snapshot.classes.any { it.embeddings.isNotEmpty() },
-                        onClick = { onTrainModel(selectedEpochs, selectedLr) }
+                        enabled = !activeProgress.isTraining && activeClasses.any { it.sampleCount > 0 },
+                        onClick = {
+                            if (isObjectMode) onTrainObjectModel(selectedEpochs, selectedLr)
+                            else onTrainModel(selectedEpochs, selectedLr)
+                        }
                     ) {
-                        Text(if (trainingProgress.isTraining) "Training..." else "Train Weights")
+                        Text(if (activeProgress.isTraining) "Training..." else "Train Weights")
                     }
                     Button(
-                        enabled = snapshot.isTrained && !trainingProgress.isTraining,
+                        enabled = activeIsTrained && !activeProgress.isTraining,
                         colors = ButtonDefaults.buttonColors(containerColor = TitanColors.NeonEmerald, contentColor = Color.Black),
-                        onClick = onRunLiveRecognition
+                        onClick = {
+                            if (isObjectMode) onRunObjectLiveRecognition() else onRunLiveRecognition()
+                        }
                     ) {
-                        Text("Run Live Recognition", fontWeight = FontWeight.Bold)
+                        Text(if (isObjectMode) "Run Live Object AI" else "Run Live Recognition", fontWeight = FontWeight.Bold)
                     }
                 }
 
-                if (snapshot.isTrained) {
+                if (activeIsTrained) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -258,19 +347,23 @@ fun TeachableFaceScreen(
                             modifier = Modifier.weight(1f)
                         )
                         OutlinedButton(onClick = {
-                            onSaveTrainedModel(saveModelName)
+                            if (isObjectMode) onSaveTrainedObjectModel(saveModelName) else onSaveTrainedModel(saveModelName)
                             saveModelName = ""
                         }) { Text("Save") }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
-                            onClick = { onDownloadToStorage(saveModelName, null) },
+                            onClick = {
+                                if (isObjectMode) onDownloadObjectToStorage(saveModelName, null)
+                                else onDownloadToStorage(saveModelName, null)
+                            },
                             modifier = Modifier.weight(1f)
                         ) { Text("Download to Downloads") }
                         OutlinedButton(
                             onClick = {
                                 pendingExportModelId = null
-                                val fname = saveModelName.trim().ifEmpty { "titan_face_model" } + ".json"
+                                val defaultPrefix = if (isObjectMode) "titan_object_model" else "titan_face_model"
+                                val fname = saveModelName.trim().ifEmpty { defaultPrefix } + ".json"
                                 exportFilePicker.launch(fname)
                             },
                             modifier = Modifier.weight(1f)
@@ -344,18 +437,18 @@ fun TeachableFaceScreen(
         ) {
             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "Saved Trained Models (${savedModels.size})",
+                    text = if (isObjectMode) "Saved Object Models (${activeSavedModels.size})" else "Saved Face Models (${activeSavedModels.size})",
                     style = MaterialTheme.typography.titleSmall,
                     color = TitanColors.CyberCyan
                 )
-                if (savedModels.isEmpty()) {
+                if (activeSavedModels.isEmpty()) {
                     Text(
                         text = "No saved models yet. Train a model above and tap Save.",
                         style = MaterialTheme.typography.bodySmall,
                         color = TitanColors.MutedText
                     )
                 } else {
-                    savedModels.forEach { saved ->
+                    activeSavedModels.forEach { saved ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -364,17 +457,24 @@ fun TeachableFaceScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(saved.name, color = Color.White, fontWeight = FontWeight.Bold)
                                 Text(
-                                    text = "${saved.snapshot.classes.size} classes • Acc ${saved.snapshot.finalAccuracyPct.toInt()}%",
+                                    text = "${saved.classCount} classes • Acc ${saved.accuracyPct.toInt()}%",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = TitanColors.MutedText
                                 )
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Button(onClick = { onLoadSavedModel(saved.id) }) { Text("Select") }
-                                OutlinedButton(onClick = { onDownloadToStorage(saved.name, saved.id) }) {
+                                Button(onClick = {
+                                    if (isObjectMode) onLoadSavedObjectModel(saved.id) else onLoadSavedModel(saved.id)
+                                }) { Text("Select") }
+                                OutlinedButton(onClick = {
+                                    if (isObjectMode) onDownloadObjectToStorage(saved.name, saved.id)
+                                    else onDownloadToStorage(saved.name, saved.id)
+                                }) {
                                     Text("↓", color = TitanColors.CyberCyan)
                                 }
-                                OutlinedButton(onClick = { onDeleteSavedModel(saved.id) }) {
+                                OutlinedButton(onClick = {
+                                    if (isObjectMode) onDeleteSavedObjectModel(saved.id) else onDeleteSavedModel(saved.id)
+                                }) {
                                     Text("×", color = TitanColors.SafetyRed)
                                 }
                             }
