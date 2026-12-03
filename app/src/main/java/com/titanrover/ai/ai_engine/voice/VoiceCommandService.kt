@@ -2,11 +2,19 @@ package com.titanrover.ai.ai_engine.voice
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,12 +28,18 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.sqrt
 
+enum class VoiceEngineMode {
+    MOONSHINE_TINY,
+    GOOGLE_SPEECH
+}
+
 /**
- * Offline streaming Voice Command service powered by Moonshine Tiny ONNX (16kHz PCM + VAD).
+ * Streaming Voice Command service supporting Moonshine Tiny ONNX and Android Google SpeechRecognizer (en-IN).
  */
 class VoiceCommandService(private val context: Context) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val moonshine = MoonshineAsrEngine(context)
 
     private val _isListening = MutableStateFlow(false)
@@ -41,13 +55,32 @@ class VoiceCommandService(private val context: Context) {
     var customAudioClassifier: ((FloatArray) -> String?)? = null
 
     private var listenJob: Job? = null
+    private var speechRecognizer: SpeechRecognizer? = null
+    @Volatile
+    private var googleActive = false
+    @Volatile
+    private var currentMode: VoiceEngineMode = VoiceEngineMode.MOONSHINE_TINY
+    @Volatile
+    private var googleLang: String = "en-IN"
 
     @SuppressLint("MissingPermission")
-    fun startListening(@Suppress("UNUSED_PARAMETER") continuousMode: Boolean = true) {
-        if (listenJob != null) return
+    fun startListening(
+        @Suppress("UNUSED_PARAMETER") continuousMode: Boolean = true,
+        mode: VoiceEngineMode = VoiceEngineMode.MOONSHINE_TINY
+    ) {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO)
             != PackageManager.PERMISSION_GRANTED
         ) {
+            return
+        }
+        _lastCommand.value = ""
+        if (_isListening.value && currentMode == mode && (listenJob != null || googleActive)) {
+            return
+        }
+        stopListening()
+        currentMode = mode
+        if (mode == VoiceEngineMode.GOOGLE_SPEECH) {
+            startGoogleSpeech()
             return
         }
 
@@ -139,11 +172,140 @@ class VoiceCommandService(private val context: Context) {
         _lastCommand.value = ""
     }
 
+    private fun startGoogleSpeech() {
+        googleActive = true
+        googleLang = "en-IN"
+        _isListening.value = true
+        mainHandler.postDelayed({
+            if (!googleActive) return@postDelayed
+            val avail = SpeechRecognizer.isRecognitionAvailable(context)
+            android.util.Log.i("TitanVoice", "startGoogleSpeech avail=$avail")
+            if (!avail) {
+                googleActive = false
+                startListening(true, VoiceEngineMode.MOONSHINE_TINY)
+                return@postDelayed
+            }
+            createAndStartGoogleRecognizer()
+        }, 120L)
+    }
+
+    private fun createAndStartGoogleRecognizer() {
+        if (!googleActive) return
+        runCatching { speechRecognizer?.destroy() }
+        val googleTtsComponent = ComponentName(
+            "com.google.android.tts",
+            "com.google.android.apps.speech.tts.googletts.service.GoogleTTSRecognitionService"
+        )
+        val hasGoogleTts = runCatching {
+            @Suppress("DEPRECATION")
+            context.packageManager.getServiceInfo(googleTtsComponent, 0) != null
+        }.getOrDefault(false)
+        val recognizer = if (hasGoogleTts) {
+            android.util.Log.i("TitanVoice", "Using GoogleTTSRecognitionService")
+            SpeechRecognizer.createSpeechRecognizer(context, googleTtsComponent)
+        } else {
+            android.util.Log.i("TitanVoice", "Using default SpeechRecognizer")
+            SpeechRecognizer.createSpeechRecognizer(context)
+        }
+        speechRecognizer = recognizer
+        recognizer.setRecognitionListener(object : RecognitionListener {
+            override fun onReadyForSpeech(params: Bundle?) {
+                android.util.Log.i("TitanVoice", "Google onReadyForSpeech ($googleLang)")
+                _liveLevel.value = 0.12f
+            }
+            override fun onBeginningOfSpeech() {
+                _liveLevel.value = 0.25f
+            }
+            override fun onRmsChanged(rmsdB: Float) {
+                _liveLevel.value = ((rmsdB + 2f) / 10f).coerceIn(0.06f, 1f)
+            }
+            override fun onBufferReceived(buffer: ByteArray?) {}
+            override fun onEndOfSpeech() {
+                _liveLevel.value = 0.05f
+            }
+            override fun onError(error: Int) {
+                android.util.Log.w("TitanVoice", "Google onError=$error (lang=$googleLang)")
+                if (!googleActive) return
+                if ((error == 12 || error == 13) && googleLang == "en-IN") {
+                    googleLang = "en-US"
+                    scheduleGoogleRestart(150L, recreate = true)
+                    return
+                }
+                val delayMs = if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) 500L else 200L
+                scheduleGoogleRestart(
+                    delayMs,
+                    recreate = (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY || error == SpeechRecognizer.ERROR_CLIENT)
+                )
+            }
+            override fun onResults(results: Bundle?) {
+                val best = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    ?.firstOrNull()?.trim()?.lowercase().orEmpty()
+                android.util.Log.i("TitanVoice", "Google onResults='$best'")
+                if (best.isNotEmpty()) {
+                    _lastCommand.value = best
+                }
+                if (googleActive) scheduleGoogleRestart(100L, recreate = false)
+            }
+            override fun onPartialResults(partialResults: Bundle?) {
+                val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    ?.firstOrNull()?.trim()?.lowercase().orEmpty()
+                if (partial.isNotEmpty()) {
+                    android.util.Log.i("TitanVoice", "Google onPartial='$partial'")
+                    _lastCommand.value = partial
+                }
+            }
+            override fun onEvent(eventType: Int, params: Bundle?) {}
+        })
+        beginGoogleRecognize(recognizer)
+    }
+
+    private fun beginGoogleRecognize(recognizer: SpeechRecognizer) {
+        if (!googleActive) return
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, googleLang)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, googleLang)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 700L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 500L)
+        }
+        runCatching { recognizer.startListening(intent) }
+            .onFailure {
+                android.util.Log.e("TitanVoice", "Google startListening failed", it)
+                if (googleActive) scheduleGoogleRestart(350L, recreate = true)
+            }
+    }
+
+    private fun scheduleGoogleRestart(delayMs: Long, recreate: Boolean) {
+        mainHandler.removeCallbacksAndMessages(null)
+        mainHandler.postDelayed({
+            if (!googleActive) return@postDelayed
+            if (recreate || speechRecognizer == null) {
+                createAndStartGoogleRecognizer()
+            } else {
+                beginGoogleRecognize(speechRecognizer!!)
+            }
+        }, delayMs)
+    }
+
     fun stopListening() {
+        googleActive = false
+        mainHandler.removeCallbacksAndMessages(null)
+        mainHandler.post {
+            runCatching {
+                speechRecognizer?.stopListening()
+                speechRecognizer?.cancel()
+                speechRecognizer?.destroy()
+            }
+            speechRecognizer = null
+        }
         listenJob?.cancel()
         listenJob = null
         _isListening.value = false
         _liveLevel.value = 0f
+        _lastCommand.value = ""
     }
 
     fun destroy() {

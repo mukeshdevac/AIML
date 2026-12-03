@@ -56,6 +56,14 @@ class MobileSensorService(context: Context) {
         audioProvider.start()
     }
 
+    fun pauseMic() {
+        audioProvider.stop()
+    }
+
+    fun resumeMic() {
+        audioProvider.start()
+    }
+
     fun stop() {
         fusionJob?.cancel()
         fusionJob = null

@@ -66,8 +66,8 @@ window.registerTitanJsGenerators = function() {
   // --- 3. Motor Control Blocks (M1-M4, Dual Drive, Stop, Custom) ---
   jsGen.forBlock['titan_motor_control'] = function(block) {
     const motor = block.getFieldValue('MOTOR');
-    const dir = block.getFieldValue('DIRECTION');
-    const spd = Number(block.getFieldValue('SPEED') || 80);
+    const dir = block.getFieldValue('DIR') || block.getFieldValue('DIRECTION');
+    const spd = Number(block.getFieldValue('SPEED') ?? 80);
     const signed = dir === 'BACKWARD' ? -spd : spd;
     return `__setSingleMotor(${JSON.stringify(motor)}, ${signed});\n`;
   };
@@ -82,7 +82,7 @@ window.registerTitanJsGenerators = function() {
 
   jsGen.forBlock['titan_motor_dual_drive'] = function(block) {
     const dir = block.getFieldValue('DIRECTION');
-    const spd = Number(block.getFieldValue('SPEED') || 80);
+    const spd = Number(block.getFieldValue('SPEED') ?? 80);
     const map = {
       FORWARD: 'FWD',
       BACKWARD: 'REV',
@@ -104,10 +104,10 @@ window.registerTitanJsGenerators = function() {
   };
 
   jsGen.forBlock['titan_motor_custom_pins'] = function(block) {
-    const pinA = Number(block.getFieldValue('PIN_A') || 15);
-    const pinB = Number(block.getFieldValue('PIN_B') || 16);
+    const pinA = Number(block.getFieldValue('PIN_A') ?? 15);
+    const pinB = Number(block.getFieldValue('PIN_B') ?? 16);
     const dir = block.getFieldValue('DIR');
-    const spd = Number(block.getFieldValue('SPEED') || 80);
+    const spd = Number(block.getFieldValue('SPEED') ?? 80);
     const signed = dir === 'BACKWARD' ? -spd : spd;
     return `__evalTitan("_drive_channel(${pinA}, ${pinB}, ${signed})");\n`;
   };
@@ -115,7 +115,7 @@ window.registerTitanJsGenerators = function() {
   // --- 4. Servo Control Blocks ---
   jsGen.forBlock['titan_servo_angle'] = function(block) {
     const pin = block.getFieldValue('PIN');
-    const angle = Number(block.getFieldValue('ANGLE') || 90);
+    const angle = Number(block.getFieldValue('ANGLE') ?? 90);
     const rel = angle - 90;
     const axis = pin === '5' ? 'TILT' : (pin === '4' ? 'AUX' : 'PAN');
     return `TitanAndroid.setServo(${JSON.stringify(axis)}, ${rel});\n`;

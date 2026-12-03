@@ -103,30 +103,29 @@ def set_servo_deg(pin_num, rel_deg, lo, hi):
     return clamped
 
 
+def _stop_pin(pin):
+    pwm = _pwm_pool.pop(pin, None)
+    if pwm is not None:
+        try:
+            pwm.duty_u16(0)
+            pwm.deinit()
+        except Exception:
+            pass
+    Pin(pin, Pin.OUT).value(0)
+
+
 def _drive_channel(pin_a, pin_b, speed):
     spd = int(clamp(speed, -100, 100))
     if spd == 0:
-        if pin_a in _pwm_pool:
-            _pwm_pool[pin_a].duty_u16(0)
-        else:
-            Pin(pin_a, Pin.OUT).value(0)
-        if pin_b in _pwm_pool:
-            _pwm_pool[pin_b].duty_u16(0)
-        else:
-            Pin(pin_b, Pin.OUT).value(0)
+        _stop_pin(pin_a)
+        _stop_pin(pin_b)
         return 0
     duty = int((abs(spd) / 100.0) * 65535)
     if spd > 0:
-        if pin_b in _pwm_pool:
-            _pwm_pool[pin_b].duty_u16(0)
-        else:
-            Pin(pin_b, Pin.OUT).value(0)
+        _stop_pin(pin_b)
         _get_pwm(pin_a, freq=1000).duty_u16(duty)
     else:
-        if pin_a in _pwm_pool:
-            _pwm_pool[pin_a].duty_u16(0)
-        else:
-            Pin(pin_a, Pin.OUT).value(0)
+        _stop_pin(pin_a)
         _get_pwm(pin_b, freq=1000).duty_u16(duty)
     return spd
 
@@ -155,7 +154,7 @@ def play_buzzer(freq, ms):
         pwm = _get_pwm(PIN_BUZZER, freq=int(clamp(freq, 100, 5000)))
         pwm.duty_u16(32768)
         time.sleep_ms(int(clamp(ms, 20, 1500)))
-        pwm.duty_u16(0)
+        _stop_pin(PIN_BUZZER)
     except Exception:
         pass
 

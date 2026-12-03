@@ -174,7 +174,7 @@ class OnDeviceGenerativeLlm(private val context: Context) {
                 val options = LlmInference.LlmInferenceOptions.builder()
                     .setModelPath(modelFile.absolutePath)
                     .setPreferredBackend(LlmInference.Backend.CPU)
-                    .setMaxTokens(256)
+                    .setMaxTokens(384)
                     .setMaxTopK(12)
                     .build()
                 llmInference = LlmInference.createFromOptions(context, options)
@@ -203,7 +203,11 @@ class OnDeviceGenerativeLlm(private val context: Context) {
                 try {
                     val t0 = System.currentTimeMillis()
                     val raw = engine.generateResponse(prompt)
-                    val out = raw?.replace("<|im_end|>", "")?.trim()
+                    val out = raw
+                        ?.substringBefore("<|im_end|>")
+                        ?.substringBefore("<|im_start|>")
+                        ?.substringBefore("<|endoftext|>")
+                        ?.trim()
                     if (out.isNullOrBlank()) {
                         lastGenError = "Empty response after ${System.currentTimeMillis() - t0}ms"
                     }

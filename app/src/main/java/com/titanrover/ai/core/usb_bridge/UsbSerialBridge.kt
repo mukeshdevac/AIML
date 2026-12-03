@@ -415,6 +415,9 @@ class UsbSerialBridge(
                     val cmd = commandQueue.dequeueNext()
                     if (supervisorTransferActive) continue
                     val line = SerialProtocol.encodeLine(cmd)
+                    if (cmd is OutboundCommand.Drive) {
+                        android.util.Log.i("TitanTx", "BLE TX: $line")
+                    }
                     bleClient.sendLine(line)
                 } catch (e: Exception) {
                     _statusMessage.value = "BLE TX error: ${e.message}"

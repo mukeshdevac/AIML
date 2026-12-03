@@ -839,6 +839,14 @@
         style: 'display_blocks'
       },
       {
+        type: 'ai_voice_google_in',
+        message0: 'Google Voice (en-IN) contains %1',
+        args0: [{ type: 'field_input', name: 'PHRASE', text: 'forward' }],
+        output: 'Boolean',
+        style: 'audio_blocks',
+        tooltip: 'Android Google Voice Typing (en-IN) — best for Indian accent & fast live voice recognition.'
+      },
+      {
         type: 'ai_voice_command',
         message0: 'Moonshine Tiny Voice contains %1',
         args0: [{ type: 'field_input', name: 'PHRASE', text: 'forward' }],
@@ -1267,13 +1275,19 @@
     jsGen.forBlock['titan_ask_cloud_ai'] = function() {
       return `TitanAndroid.askCloudAi();\n`;
     };
+    function __voiceMatchExpr(raw) {
+      const p = (raw || '').trim().replace(/\s+/g, ' ').toLowerCase();
+      if (!p) return ['false', javascript.Order.ATOMIC];
+      return [`((__liveState().voice || '').trim().indexOf(${JSON.stringify(p)}) !== -1)`, javascript.Order.ATOMIC];
+    }
+    jsGen.forBlock['ai_voice_google_in'] = function(block) {
+      return __voiceMatchExpr(block.getFieldValue('PHRASE'));
+    };
     jsGen.forBlock['ai_voice_command'] = function(block) {
-      const p = (block.getFieldValue('PHRASE') || '').toLowerCase();
-      return [`(__liveState().voice.indexOf(${JSON.stringify(p)}) !== -1)`, javascript.Order.ATOMIC];
+      return __voiceMatchExpr(block.getFieldValue('PHRASE'));
     };
     jsGen.forBlock['ai_voice_whisper'] = function(block) {
-      const p = (block.getFieldValue('PHRASE') || '').toLowerCase();
-      return [`(__liveState().voice.indexOf(${JSON.stringify(p)}) !== -1)`, javascript.Order.ATOMIC];
+      return __voiceMatchExpr(block.getFieldValue('PHRASE'));
     };
     jsGen.forBlock['ai_voice_keyword_cnn'] = function(block) {
       const c = (block.getFieldValue('CMD') || 'forward').toLowerCase();
@@ -1487,6 +1501,7 @@
         categorystyle: 'audio_category',
         contents: [
           { kind: 'block', type: 'ai_voice_model_advantage_info' },
+          { kind: 'block', type: 'ai_voice_google_in' },
           { kind: 'block', type: 'ai_voice_command' },
           { kind: 'block', type: 'ai_voice_whisper' },
           { kind: 'block', type: 'ai_voice_keyword_cnn' },
@@ -1803,11 +1818,13 @@
       }
     }
 
+    let __runToken = 0;
     function __sleep(ms) {
+      const token = __runToken;
       return new Promise((resolve, reject) => {
-        if (!__running) return reject('STOPPED');
+        if (!__running || token !== __runToken) return reject('STOPPED');
         setTimeout(() => {
-          if (!__running) reject('STOPPED');
+          if (!__running || token !== __runToken) reject('STOPPED');
           else resolve();
         }, Math.max(20, ms));
       });
@@ -2010,7 +2027,8 @@
       for (const sb of __getStartBlocks()) {
         for (const b of sb.getDescendants(false)) {
           if (!b || !b.type) continue;
-          if (b.type === 'ai_voice_command') { models.add('MOONSHINE_TINY'); hasAnyVoice = true; }
+          if (b.type === 'ai_voice_google_in') { models.add('GOOGLE_SPEECH'); hasAnyVoice = true; }
+          else if (b.type === 'ai_voice_command') { models.add('MOONSHINE_TINY'); hasAnyVoice = true; }
           else if (b.type === 'ai_voice_whisper') { models.add('WHISPER_TINY'); hasAnyVoice = true; }
           else if (b.type === 'ai_voice_keyword_cnn') { models.add('KEYWORD_CNN'); hasAnyVoice = true; }
           else if (b.type === 'ai_voice_available_commands' || b.type === 'ai_live_voice_text') { hasAnyVoice = true; }
@@ -2021,6 +2039,7 @@
     }
 
     window.runWorkspaceProgram = async function() {
+      const myToken = ++__runToken;
       const starts = __getStartBlocks();
       if (starts.length === 0) {
         __running = false;
@@ -2082,12 +2101,15 @@
       } catch (e) {
         if (e !== 'STOPPED') TitanAndroid.onStatus('Error: ' + e);
       } finally {
-        __running = false;
-        __stopAllMotors();
+        if (myToken === __runToken) {
+          __running = false;
+          __stopAllMotors();
+        }
       }
     };
 
     window.stopWorkspaceProgram = function() {
+      __runToken++;
       __running = false;
       __stopAllMotors();
       if (TitanAndroid.closeCameraAi) {

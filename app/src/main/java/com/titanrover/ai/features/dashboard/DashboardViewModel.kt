@@ -759,24 +759,28 @@ class DashboardViewModel(private val app: TitanRoverApp) : ViewModel() {
     }
 
     fun startBlocklyVoiceAi(modelSpec: String) {
-        val formatted = modelSpec.split(",")
+        val tokens = modelSpec.split(",")
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .distinct()
-            .joinToString(" + ") { m ->
-                when (m) {
-                    "MOONSHINE_TINY" -> "Moonshine Tiny"
-                    "WHISPER_TINY" -> "Whisper Tiny"
-                    "KEYWORD_CNN" -> "Keyword CNN"
-                    else -> m
-                }
+        val formatted = tokens.joinToString(" + ") { m ->
+            when (m) {
+                "GOOGLE_SPEECH" -> "Google Voice (en-IN)"
+                "MOONSHINE_TINY" -> "Moonshine Tiny"
+                "WHISPER_TINY" -> "Whisper Tiny"
+                "KEYWORD_CNN" -> "Keyword CNN"
+                else -> m
             }
-            .ifBlank { "Moonshine Tiny" }
+        }.ifBlank { "Moonshine Tiny" }
         _activeBlocklyVoiceModel.value = formatted
         _showBlocklyVoicePopup.value = true
-        if (!app.voiceCommandService.isListening.value) {
-            app.voiceCommandService.startListening(true)
+        app.mobileSensors.pauseMic()
+        val mode = if ("GOOGLE_SPEECH" in tokens) {
+            com.titanrover.ai.ai_engine.voice.VoiceEngineMode.GOOGLE_SPEECH
+        } else {
+            com.titanrover.ai.ai_engine.voice.VoiceEngineMode.MOONSHINE_TINY
         }
+        app.voiceCommandService.startListening(true, mode)
     }
 
     fun stopBlocklyVoiceAi() {
@@ -784,6 +788,7 @@ class DashboardViewModel(private val app: TitanRoverApp) : ViewModel() {
         if (app.voiceCommandService.isListening.value) {
             app.voiceCommandService.stopListening()
         }
+        app.mobileSensors.resumeMic()
     }
 
     fun getLiveBlocklyStateJson(): String {

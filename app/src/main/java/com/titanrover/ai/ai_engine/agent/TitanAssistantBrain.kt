@@ -890,35 +890,56 @@ class TitanAssistantBrain(
         val tel = bridge.telemetry.value
         val ph = phoneSensorsProvider()
 
-        val systemText = """
-            Titan offline robot agent. State: obj=${ov.detectedObjects.take(3)}, ocr="${ov.detectedText.take(40)}", s3=${"%.0f".format(tel.sensors.s3Cm)}cm.
-            For robot actions output ONLY JSON: {"action":"drive|ai_scan|ocr_scan|servo|led|beep|read_sensors|stop|finish","direction":"forward|back|left|right","duration_ms":3000,"target":"","color":"","reply":""}
-            For normal chat reply briefly.
+        val fewShotPrompt = """
+            <|im_start|>system
+            Robot JSON controller. Actions: drive, ai_scan, ocr_scan, servo, led, beep, read_sensors, stop, finish. State: obj=${ov.detectedObjects.take(2)}, ocr="${ov.detectedText.take(30)}", s3=${"%.0f".format(tel.sensors.s3Cm)}cm.<|im_end|>
+            <|im_start|>user
+            move 5 sec forward<|im_end|>
+            <|im_start|>assistant
+            {"action":"drive","direction":"forward","duration_ms":5000}<|im_end|>
+            <|im_start|>user
+            turn on buzzer for 2 sec<|im_end|>
+            <|im_start|>assistant
+            {"action":"beep","ms":2000}<|im_end|>
+            <|im_start|>user
+            do ocr scan<|im_end|>
+            <|im_start|>assistant
+            {"action":"ocr_scan","match_text":""}<|im_end|>
+            <|im_start|>user
+            set led cyan<|im_end|>
+            <|im_start|>assistant
+            {"action":"led","color":"cyan"}<|im_end|>
+            <|im_start|>user
+            hi<|im_end|>
+            <|im_start|>assistant
+            {"action":"finish","reply":"Hi! I am Titan, ready for your command."}<|im_end|>
         """.trimIndent()
 
         val history = StringBuilder()
-        history.append("<|im_start|>system\n").append(systemText).append("<|im_end|>\n")
+        history.append(fewShotPrompt).append("\n")
         history.append("<|im_start|>user\n").append(prompt).append("<|im_end|>\n")
 
         var executedAny = false
-        val maxSteps = 6
+        val maxSteps = 5
         for (stepIdx in 1..maxSteps) {
             if (missionCancelled) {
                 bridge.sendDrive(DriveCommand.STOP)
                 return true
             }
-            val fullPrompt = history.toString() + "<|im_start|>assistant\n"
-            val rawOut = localLlm.generate(fullPrompt, stopOnBalancedJson = true) ?: return executedAny
+            val prefix = "{\"action\":\""
+            val fullPrompt = history.toString() + "<|im_start|>assistant\n" + prefix
+            val rawTail = localLlm.generate(fullPrompt, stopOnBalancedJson = true) ?: return executedAny
+            val rawOut = prefix + rawTail
             android.util.Log.i("TitanLocalLlm", "Step $stepIdx out=$rawOut")
 
             val parsed = runCatching {
                 val s = rawOut.indexOf('{')
-                val e = rawOut.lastIndexOf('}')
+                val e = rawOut.indexOf('}', s.coerceAtLeast(0))
                 if (s >= 0 && e > s) JSONObject(rawOut.substring(s, e + 1)) else null
             }.getOrNull()
 
             if (parsed == null) {
-                respond(rawOut.replace("<|im_end|>", "").trim().ifBlank { "Done." })
+                respond(rawTail.trim().ifBlank { "Done." })
                 return true
             }
 
