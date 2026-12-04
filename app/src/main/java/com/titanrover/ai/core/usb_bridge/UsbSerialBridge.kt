@@ -80,6 +80,9 @@ class UsbSerialBridge(
     @Volatile
     private var supervisorTransferActive = false
 
+    @Volatile
+    private var estopByWatchdog = false
+
     private var serialPort: UsbSerialPort? = null
     private var txJob: Job? = null
     private var rxJob: Job? = null
@@ -138,7 +141,14 @@ class UsbSerialBridge(
         },
         onWatchdogTrip = { reason ->
             if (!mockMode && !supervisorTransferActive) {
+                estopByWatchdog = true
                 engageEStop("watchdog:$reason")
+            }
+        },
+        onWatchdogRecover = {
+            if (!mockMode && estopByWatchdog) {
+                estopByWatchdog = false
+                releaseEStop()
             }
         }
     )
@@ -491,6 +501,9 @@ class UsbSerialBridge(
     }
 
     override fun engageEStop(reason: String) {
+        if (!reason.startsWith("watchdog:")) {
+            estopByWatchdog = false
+        }
         _estopEngaged.value = true
         commandQueue.clearMotionCommands()
         if (mockMode) {
@@ -511,6 +524,7 @@ class UsbSerialBridge(
     }
 
     override fun releaseEStop() {
+        estopByWatchdog = false
         if (mockMode) {
             mockBridge.releaseEStop()
             return

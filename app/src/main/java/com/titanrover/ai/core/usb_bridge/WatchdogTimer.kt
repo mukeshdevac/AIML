@@ -18,7 +18,8 @@ class WatchdogTimer(
     private val heartbeatIntervalMs: Long = HEARTBEAT_INTERVAL_MS,
     private val rxTimeoutMs: Long = RX_TIMEOUT_MS,
     private val onSendHeartbeat: suspend () -> Unit,
-    private val onWatchdogTrip: suspend (reason: String) -> Unit
+    private val onWatchdogTrip: suspend (reason: String) -> Unit,
+    private val onWatchdogRecover: (suspend () -> Unit)? = null
 ) {
     private val _status = MutableStateFlow(WatchdogStatus())
     val status: StateFlow<WatchdogStatus> = _status.asStateFlow()
@@ -70,8 +71,10 @@ class WatchdogTimer(
     fun onTelemetryReceived() {
         val now = System.currentTimeMillis()
         lastRxMs = now
-        if (tripped) {
+        val wasTripped = tripped
+        if (wasTripped) {
             tripped = false
+            scope.launch { onWatchdogRecover?.invoke() }
         }
         _status.value = _status.value.copy(
             healthy = true,
@@ -99,7 +102,7 @@ class WatchdogTimer(
 
     companion object {
         const val HEARTBEAT_INTERVAL_MS = 200L
-        const val RX_TIMEOUT_MS = 900L
+        const val RX_TIMEOUT_MS = 2500L
     }
 }
 

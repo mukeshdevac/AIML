@@ -51,7 +51,7 @@ enum class CloudLlmPreset(
     val endpoint: String,
     val defaultModel: String
 ) {
-    ON_DEVICE("On-Device Nano AI (Offline)", "local://titan-nano", "titan-nano-agent"),
+    ON_DEVICE("EON On-Device AI (Offline)", "local://titan-nano", "eon-smollm2-135m"),
     GROQ("Groq (Ultra-Fast)", "https://api.groq.com/openai/v1/chat/completions", "openai/gpt-oss-20b"),
     GEMINI("Gemini 2.0 Flash", "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", "gemini-2.0-flash"),
     OPENAI("OpenAI GPT-4o-mini", "https://api.openai.com/v1/chat/completions", "gpt-4o-mini")
@@ -614,6 +614,7 @@ class TitanAssistantBrain(
                 val mode = args.optString("mode", "all").lowercase().trim()
                 val target = args.optString("target", "").trim()
                 val panSearch = args.optBoolean("pan_search", false)
+                onAppAction("switch_vision", if (mode == "all") "all" else mode)
                 appendMessage(
                     AssistantMessage(
                         role = AssistantRole.TOOL,
@@ -724,6 +725,7 @@ class TitanAssistantBrain(
             "ocr_scan" -> {
                 val matchText = args.optString("match_text", args.optString("target", "")).trim()
                 val panSearch = args.optBoolean("pan_search", false)
+                onAppAction("switch_vision", "ocr")
                 appendMessage(
                     AssistantMessage(
                         role = AssistantRole.TOOL,
@@ -858,6 +860,8 @@ class TitanAssistantBrain(
                 appendMessage(AssistantMessage(role = AssistantRole.TOOL, text = "REPL: $c", toolBadge = "💻 TASK $stepNum: REPL"))
                 JSONObject().put("status", res).toString()
             }
+            "patrol_and_watch" -> runPatrolAndWatch(stepNum, args)
+            "follow_target" -> runFollowTarget(stepNum, args)
             else -> JSONObject().put("status", "unknown_tool").toString()
         }
     }
@@ -883,6 +887,235 @@ class TitanAssistantBrain(
         bridge.sendDrive(DriveCommand.STOP)
     }
 
+    private fun isVisionTargetMatch(
+        ov: VisionOverlayState,
+        ocrTarget: String,
+        objTarget: String,
+        faceTarget: String,
+        gestureTarget: String
+    ): String? {
+        if (ocrTarget.isNotEmpty() && ov.detectedText.contains(ocrTarget, ignoreCase = true)) {
+            return "ocr:$ocrTarget"
+        }
+        if (faceTarget.isNotEmpty() && ov.recognizedPerson?.contains(faceTarget, ignoreCase = true) == true) {
+            return "face:${ov.recognizedPerson}"
+        }
+        if (objTarget.isNotEmpty() && ov.detectedObjects.any { it.contains(objTarget, ignoreCase = true) }) {
+            return "object:$objTarget"
+        }
+        if (gestureTarget.isNotEmpty() && matchesGesture(ov.gestureLabel, gestureTarget)) {
+            return "gesture:${ov.gestureLabel}"
+        }
+        return null
+    }
+
+    private fun matchesGesture(gestureLabel: String?, query: String): Boolean {
+        val g = gestureLabel?.lowercase()?.trim() ?: return false
+        val q = query.lowercase().trim()
+        if (q.isEmpty()) return false
+        if (g.contains(q)) return true
+        val wantsFive = q.contains("5") || q.contains("five") || q.contains("palm")
+        return wantsFive && (g.contains("5") || g.contains("five") || g.contains("open_palm") || g.contains("palm"))
+    }
+
+    private suspend fun runPatrolAndWatch(stepNum: Int, args: JSONObject): String {
+        val ocrTarget = args.optString("ocr_target", args.optString("text", "")).trim()
+        val objTarget = args.optString("object_target", args.optString("target", "")).trim()
+        val faceTarget = args.optString("face_target", "").trim()
+        val gestureTarget = args.optString("gesture_target", "").trim()
+        val speed = args.optInt("speed", 44).coerceIn(0, 90)
+        val panSweep = args.optBoolean("pan_sweep", true)
+        val timeoutMs = (args.optLong("timeout_sec", 1800L).coerceIn(5L, 3600L)) * 1000L
+        val watchCaps = buildList {
+            if (ocrTarget.isNotEmpty()) add("ocr")
+            if (objTarget.isNotEmpty()) add("object")
+            if (faceTarget.isNotEmpty()) add("face")
+            if (gestureTarget.isNotEmpty()) add("gesture")
+        }.joinToString(",").ifEmpty { "all" }
+        onAppAction("switch_vision", watchCaps)
+
+        _state.value = AssistantState.DRIVING
+        onAppAction("switch_vision", if (faceTarget.isNotEmpty()) "face,gesture" else "object,gesture")
+        val targetDesc = listOfNotNull(
+            ocrTarget.takeIf { it.isNotEmpty() }?.let { "OCR='$it'" },
+            faceTarget.takeIf { it.isNotEmpty() }?.let { "Face='$it'" },
+            objTarget.takeIf { it.isNotEmpty() }?.let { "Obj='$it'" },
+            gestureTarget.takeIf { it.isNotEmpty() }?.let { "Gesture='$it'" }
+        ).joinToString(", ").ifEmpty { "any target" }
+        appendMessage(
+            AssistantMessage(
+                role = AssistantRole.TOOL,
+                text = "Patrolling & scanning for $targetDesc (up to ${timeoutMs / 1000}s)...",
+                toolBadge = "🛰️ TASK $stepNum: PATROL"
+            )
+        )
+
+        val startAt = System.currentTimeMillis()
+        val endAt = startAt + timeoutMs
+        val panAngles = floatArrayOf(0f, -35f, 0f, 35f)
+        var panIdx = 0
+        var lastPanAt = 0L
+        var matchedReason: String? = null
+
+        while (!missionCancelled && System.currentTimeMillis() < endAt) {
+            val ov = overlayProvider()
+            matchedReason = isVisionTargetMatch(ov, ocrTarget, objTarget, faceTarget, gestureTarget)
+            if (matchedReason != null) break
+
+            val now = System.currentTimeMillis()
+            if (panSweep && now - lastPanAt >= 1100L) {
+                panIdx = (panIdx + 1) % panAngles.size
+                bridge.sendServo(ServoCommand(pan = panAngles[panIdx], tilt = 4f))
+                lastPanAt = now
+            }
+
+            val s3 = bridge.telemetry.value.sensors.s3Cm
+            if (speed == 0) {
+                bridge.sendDrive(DriveCommand.STOP)
+            } else if (s3 in 1f..28f) {
+                bridge.sendDrive(DriveCommand.STOP)
+                delay(120L)
+                bridge.sendDrive(DriveCommand.arcade(0, 48))
+                delay(420L)
+                bridge.sendDrive(DriveCommand.STOP)
+            } else {
+                bridge.sendDrive(DriveCommand.arcade(speed, 0))
+            }
+            delay(85L)
+        }
+
+        bridge.sendDrive(DriveCommand.STOP)
+        bridge.sendServo(ServoCommand(pan = 0f, tilt = 0f))
+        _state.value = AssistantState.THINKING
+
+        val ov = overlayProvider()
+        val status = when {
+            matchedReason != null -> "matched"
+            missionCancelled -> "cancelled"
+            else -> "timeout"
+        }
+        appendMessage(
+            AssistantMessage(
+                role = AssistantRole.TOOL,
+                text = if (matchedReason != null) "Found $matchedReason!" else "Patrol ended ($status).",
+                toolBadge = if (matchedReason != null) "✅ PATROL MATCH" else "🛰️ PATROL $status"
+            )
+        )
+        return JSONObject()
+            .put("status", status)
+            .put("matched", matchedReason ?: "")
+            .put("ocr_text", ov.detectedText.take(120))
+            .put("face_person", ov.recognizedPerson ?: "")
+            .put("objects", JSONArray(ov.detectedObjects.take(5)))
+            .put("elapsed_sec", (System.currentTimeMillis() - startAt) / 1000L)
+            .toString()
+    }
+
+    private suspend fun runFollowTarget(stepNum: Int, args: JSONObject): String {
+        val faceTarget = args.optString("face", args.optString("person", "")).trim()
+        val objTarget = args.optString("object", if (faceTarget.isEmpty()) "person" else "").trim()
+        val untilGesture = args.optString("until_gesture", "5_fingers").trim()
+        val followSpeed = args.optInt("speed", 48).coerceIn(20, 90)
+        val timeoutMs = (args.optLong("timeout_sec", 1800L).coerceIn(5L, 3600L)) * 1000L
+
+        _state.value = AssistantState.DRIVING
+        onAppAction("switch_vision", if (faceTarget.isNotEmpty()) "face,gesture" else "object,gesture")
+        appendMessage(
+            AssistantMessage(
+                role = AssistantRole.TOOL,
+                text = "Target lock: ${faceTarget.ifEmpty { objTarget }} (stop on '$untilGesture')...",
+                toolBadge = "🎯 TASK $stepNum: FOLLOW LOCK"
+            )
+        )
+
+        val startAt = System.currentTimeMillis()
+        val endAt = startAt + timeoutMs
+        var currentPan = 0f
+        var lostSinceMs = 0L
+        var searchIdx = 0
+        var lastSearchStepMs = 0L
+        val searchPans = floatArrayOf(-40f, 0f, 40f, 0f)
+        var exitStatus = "timeout"
+
+        while (!missionCancelled && System.currentTimeMillis() < endAt) {
+            val ov = overlayProvider()
+            if (untilGesture.isNotEmpty() && matchesGesture(ov.gestureLabel, untilGesture)) {
+                exitStatus = "stop_gesture_detected"
+                break
+            }
+
+            val faceMatches = faceTarget.isNotEmpty() &&
+                ov.recognizedPerson?.contains(faceTarget, ignoreCase = true) == true
+            val targetBox = when {
+                faceMatches -> ov.boxes.firstOrNull {
+                    it.label.contains(faceTarget, ignoreCase = true) ||
+                        it.label.contains("face", ignoreCase = true) ||
+                        it.label.contains("person", ignoreCase = true)
+                } ?: ov.boxes.maxByOrNull { it.area }
+                faceTarget.isEmpty() && objTarget.isNotEmpty() -> ov.boxes.firstOrNull {
+                    it.label.contains(objTarget, ignoreCase = true)
+                }
+                else -> null
+            }
+
+            val now = System.currentTimeMillis()
+            if (targetBox != null || faceMatches) {
+                lostSinceMs = 0L
+                val cx = targetBox?.centerX ?: 0.5f
+                val errX = cx - 0.5f // +ve => target is right of center
+                if (kotlin.math.abs(errX) > 0.05f) {
+                    currentPan = (currentPan + errX * 22f).coerceIn(-65f, 65f)
+                    bridge.sendServo(ServoCommand(pan = currentPan, tilt = 4f))
+                }
+                val s3 = bridge.telemetry.value.sensors.s3Cm
+                val area = targetBox?.area ?: 0.10f
+                val turn = (errX * 95f + currentPan * 0.45f).toInt().coerceIn(-55, 55)
+                val throttle = when {
+                    s3 in 1f..45f || area > 0.30f -> 0
+                    area < 0.14f -> followSpeed
+                    else -> (followSpeed * 0.65f).toInt()
+                }
+                bridge.sendDrive(DriveCommand.arcade(throttle, turn))
+            } else {
+                if (lostSinceMs == 0L) lostSinceMs = now
+                if (now - lostSinceMs < 700L) {
+                    bridge.sendDrive(DriveCommand.STOP)
+                } else if (now - lastSearchStepMs >= 900L) {
+                    searchIdx = (searchIdx + 1) % searchPans.size
+                    currentPan = searchPans[searchIdx]
+                    bridge.sendServo(ServoCommand(pan = currentPan, tilt = 5f))
+                    // Rotate gently every full pan sweep to look around 360 deg
+                    if (searchIdx == 0) {
+                        bridge.sendDrive(DriveCommand.arcade(0, 42))
+                        delay(320L)
+                    }
+                    bridge.sendDrive(DriveCommand.STOP)
+                    lastSearchStepMs = now
+                }
+            }
+            delay(75L)
+        }
+
+        if (missionCancelled) exitStatus = "cancelled"
+        bridge.sendDrive(DriveCommand.STOP)
+        bridge.sendServo(ServoCommand(pan = 0f, tilt = 0f))
+        _state.value = AssistantState.THINKING
+
+        appendMessage(
+            AssistantMessage(
+                role = AssistantRole.TOOL,
+                text = "Follow ended: $exitStatus",
+                toolBadge = if (exitStatus == "stop_gesture_detected") "🖐️ STOP GESTURE" else "🎯 FOLLOW $exitStatus"
+            )
+        )
+        return JSONObject()
+            .put("status", exitStatus)
+            .put("target", faceTarget.ifEmpty { objTarget })
+            .put("gesture", overlayProvider().gestureLabel ?: "")
+            .put("elapsed_sec", (System.currentTimeMillis() - startAt) / 1000L)
+            .toString()
+    }
+
     private suspend fun runOnDeviceGenerativeLlm(prompt: String): Boolean {
         if (!localLlm.ensureLoaded()) return false
         val t0 = System.currentTimeMillis()
@@ -890,44 +1123,35 @@ class TitanAssistantBrain(
         val tel = bridge.telemetry.value
         val ph = phoneSensorsProvider()
 
-        val fewShotPrompt = """
-            <|im_start|>system
-            Robot JSON controller. Actions: drive, ai_scan, ocr_scan, servo, led, beep, read_sensors, stop, finish. State: obj=${ov.detectedObjects.take(2)}, ocr="${ov.detectedText.take(30)}", s3=${"%.0f".format(tel.sensors.s3Cm)}cm.<|im_end|>
-            <|im_start|>user
-            move 5 sec forward<|im_end|>
-            <|im_start|>assistant
-            {"action":"drive","direction":"forward","duration_ms":5000}<|im_end|>
-            <|im_start|>user
-            turn on buzzer for 2 sec<|im_end|>
-            <|im_start|>assistant
-            {"action":"beep","ms":2000}<|im_end|>
-            <|im_start|>user
-            do ocr scan<|im_end|>
-            <|im_start|>assistant
-            {"action":"ocr_scan","match_text":""}<|im_end|>
-            <|im_start|>user
-            set led cyan<|im_end|>
-            <|im_start|>assistant
-            {"action":"led","color":"cyan"}<|im_end|>
-            <|im_start|>user
-            hi<|im_end|>
-            <|im_start|>assistant
-            {"action":"finish","reply":"Hi! I am Titan, ready for your command."}<|im_end|>
+        val systemPrompt = """
+            system
+            EON robot JSON controller. Actions: drive, set_motors, navigate, patrol_and_watch, follow_target, ai_scan, ocr_scan, switch_vision, voice_control, send_repl, servo, led, beep, read_sensors, stop, finish. State: obj=${ov.detectedObjects.take(2)}, face=${ov.recognizedPerson ?: "none"}, gesture=${ov.gestureLabel ?: "none"}, ocr="${ov.detectedText.take(30)}", s3=${"%.0f".format(tel.sensors.s3Cm)}cm.<|im_end|>
         """.trimIndent()
 
-        val history = StringBuilder()
-        history.append(fewShotPrompt).append("\n")
-        history.append("<|im_start|>user\n").append(prompt).append("<|im_end|>\n")
-
         var executedAny = false
-        val maxSteps = 5
+        val maxSteps = 120
+        val maxDurationMs = 30 * 60_000L
+        val recentSteps = ArrayDeque<String>(3)
+        var lastObservation = ""
         for (stepIdx in 1..maxSteps) {
-            if (missionCancelled) {
+            if (missionCancelled || (System.currentTimeMillis() - t0) >= maxDurationMs) {
                 bridge.sendDrive(DriveCommand.STOP)
                 return true
             }
+            val stateBlock = buildString {
+                append(systemPrompt).append("\n")
+                append("<|im_start|>user\nGoal: ").append(prompt)
+                if (recentSteps.isNotEmpty()) {
+                    append("\nDone: ").append(recentSteps.joinToString(" -> "))
+                }
+                if (lastObservation.isNotEmpty()) {
+                    append("\nLatest observation: ").append(lastObservation.take(180))
+                    append("\nDecide the next task or emit action=\"finish\".")
+                }
+                append("<|im_end|>\n")
+            }
             val prefix = "{\"action\":\""
-            val fullPrompt = history.toString() + "<|im_start|>assistant\n" + prefix
+            val fullPrompt = stateBlock + "<|im_start|>assistant\n" + prefix
             val rawTail = localLlm.generate(fullPrompt, stopOnBalancedJson = true) ?: return executedAny
             val rawOut = prefix + rawTail
             android.util.Log.i("TitanLocalLlm", "Step $stepIdx out=$rawOut")
@@ -960,9 +1184,9 @@ class TitanAssistantBrain(
             val args = parsed.optJSONObject("args") ?: parsed
             val obs = executeAgentTool(stepIdx, action, args, prompt)
             executedAny = true
-
-            history.append("<|im_start|>assistant\n").append(parsed.toString()).append("<|im_end|>\n")
-            history.append("<|im_start|>user\nTOOL_OBSERVATION ($action): $obs\nDecide the next task or emit action=\"finish\".<|im_end|>\n")
+            if (recentSteps.size >= 3) recentSteps.removeFirst()
+            recentSteps.addLast(action)
+            lastObservation = "$action => $obs"
         }
 
         bridge.sendDrive(DriveCommand.STOP)
@@ -1107,6 +1331,52 @@ class TitanAssistantBrain(
                             JSONObject()
                                 .put("type", "object")
                                 .put("properties", JSONObject().put("target", JSONObject().put("type", "string").put("description", "Optional object or text to check")))
+                                .put("required", JSONArray())
+                        )
+                )
+            )
+            put(
+                JSONObject().put("type", "function").put(
+                    "function",
+                    JSONObject()
+                        .put("name", "patrol_and_watch")
+                        .put("description", "Continuously drive forward, avoid obstacles, sweep camera, and watch OCR/objects/face/gesture until a target matches (up to 30 min).")
+                        .put(
+                            "parameters",
+                            JSONObject()
+                                .put("type", "object")
+                                .put(
+                                    "properties",
+                                    JSONObject()
+                                        .put("ocr_target", JSONObject().put("type", "string"))
+                                        .put("object_target", JSONObject().put("type", "string"))
+                                        .put("face_target", JSONObject().put("type", "string"))
+                                        .put("gesture_target", JSONObject().put("type", "string"))
+                                        .put("pan_sweep", JSONObject().put("type", "boolean"))
+                                        .put("timeout_sec", JSONObject().put("type", "integer"))
+                                )
+                                .put("required", JSONArray())
+                        )
+                )
+            )
+            put(
+                JSONObject().put("type", "function").put(
+                    "function",
+                    JSONObject()
+                        .put("name", "follow_target")
+                        .put("description", "Lock onto a recognized person or object, keep them centered in camera (pan + steering), look around if lost, and follow until stop gesture (e.g. 5_fingers).")
+                        .put(
+                            "parameters",
+                            JSONObject()
+                                .put("type", "object")
+                                .put(
+                                    "properties",
+                                    JSONObject()
+                                        .put("face", JSONObject().put("type", "string"))
+                                        .put("object", JSONObject().put("type", "string"))
+                                        .put("until_gesture", JSONObject().put("type", "string"))
+                                        .put("timeout_sec", JSONObject().put("type", "integer"))
+                                )
                                 .put("required", JSONArray())
                         )
                 )

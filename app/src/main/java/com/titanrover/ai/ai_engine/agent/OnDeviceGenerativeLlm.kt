@@ -37,10 +37,10 @@ class OnDeviceGenerativeLlm(private val context: Context) {
 
     companion object {
         private const val TAG = "TitanLocalLlm"
-        const val MODEL_NAME = "SmolLM-135M-Instruct (q8)"
-        const val MODEL_FILE_NAME = "SmolLM-135M-Instruct_multi-prefill-seq_q8_ekv1280.task"
+        const val MODEL_NAME = "EON SmolLM2-135M (Custom q8)"
+        const val MODEL_FILE_NAME = "eon_smollm2_135m_q8.task"
         const val MODEL_URL =
-            "https://huggingface.co/litert-community/SmolLM-135M-Instruct/resolve/main/$MODEL_FILE_NAME"
+            "https://huggingface.co/litert-community/SmolLM-135M-Instruct/resolve/main/SmolLM-135M-Instruct_multi-prefill-seq_q8_ekv1280.task"
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -67,8 +67,15 @@ class OnDeviceGenerativeLlm(private val context: Context) {
         }.getOrDefault(false)
     }
 
+    private fun stagedTmpFile(): File = File("/data/local/tmp/$MODEL_FILE_NAME")
+
+    private fun hasStagedTmpFile(): Boolean {
+        val f = stagedTmpFile()
+        return f.exists() && f.length() > 50_000_000L
+    }
+
     val isModelDownloaded: Boolean
-        get() = (modelFile.exists() && modelFile.length() > 50_000_000L) || hasBundledAsset()
+        get() = (modelFile.exists() && modelFile.length() > 50_000_000L) || hasStagedTmpFile() || hasBundledAsset()
 
     val isReady: Boolean
         get() = _status.value is LocalLlmStatus.Ready && llmInference != null
@@ -156,26 +163,36 @@ class OnDeviceGenerativeLlm(private val context: Context) {
             try {
                 _status.value = LocalLlmStatus.Loading
                 if (!modelFile.exists() || modelFile.length() <= 50_000_000L) {
-                    if (hasBundledAsset()) {
-                        val tmp = File(modelDir, "$MODEL_FILE_NAME.tmp")
-                        if (tmp.exists()) tmp.delete()
-                        context.assets.open("models/$MODEL_FILE_NAME").use { input ->
-                            FileOutputStream(tmp).use { output ->
-                                input.copyTo(output, bufferSize = 64 * 1024)
+                    val tmp = File(modelDir, "$MODEL_FILE_NAME.tmp")
+                    if (tmp.exists()) tmp.delete()
+                    when {
+                        hasStagedTmpFile() -> {
+                            stagedTmpFile().inputStream().use { input ->
+                                FileOutputStream(tmp).use { output ->
+                                    input.copyTo(output, bufferSize = 64 * 1024)
+                                }
                             }
                         }
-                        if (modelFile.exists()) modelFile.delete()
-                        tmp.renameTo(modelFile)
-                    } else {
-                        _status.value = LocalLlmStatus.NotDownloaded
-                        return@withContext false
+                        hasBundledAsset() -> {
+                            context.assets.open("models/$MODEL_FILE_NAME").use { input ->
+                                FileOutputStream(tmp).use { output ->
+                                    input.copyTo(output, bufferSize = 64 * 1024)
+                                }
+                            }
+                        }
+                        else -> {
+                            _status.value = LocalLlmStatus.NotDownloaded
+                            return@withContext false
+                        }
                     }
+                    if (modelFile.exists()) modelFile.delete()
+                    tmp.renameTo(modelFile)
                 }
                 val options = LlmInference.LlmInferenceOptions.builder()
                     .setModelPath(modelFile.absolutePath)
                     .setPreferredBackend(LlmInference.Backend.CPU)
-                    .setMaxTokens(384)
-                    .setMaxTopK(12)
+                    .setMaxTokens(512)
+                    .setMaxTopK(1)
                     .build()
                 llmInference = LlmInference.createFromOptions(context, options)
                 _status.value = LocalLlmStatus.Ready

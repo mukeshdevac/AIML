@@ -123,7 +123,7 @@ fun RobotAgentScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Titan Offline AI",
+                        text = "EON Offline AI",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = Color(0xFF00E5FF)
@@ -140,11 +140,11 @@ fun RobotAgentScreen(
                 val latStr = if (cloudConfig.lastLatencyMs > 0L) " • ${cloudConfig.lastLatencyMs}ms" else ""
                 Text(
                     text = if (cloudConfig.isLocalMode) {
-                        "On-Device Nano AI (Offline • 0 Rate Limits)$latStr"
+                        "EON On-Device AI (Offline • 0 Rate Limits)$latStr"
                     } else if (cloudConfig.isConfigured) {
                         "${cloudConfig.providerLabel} (${cloudConfig.model})$latStr"
                     } else {
-                        "Tap Cloud Setup or select On-Device Nano AI"
+                        "Tap Cloud Setup or select EON On-Device AI"
                     },
                     style = MaterialTheme.typography.labelSmall,
                     color = if (cloudConfig.isConfigured) Color(0xFF00E676) else Color(0xFFFFD600)
@@ -388,7 +388,7 @@ fun RobotAgentScreen(
         OutlinedTextField(
             value = promptInput,
             onValueChange = { promptInput = it },
-            label = { Text("Ask Titan or give a navigation mission...") },
+            label = { Text("Ask EON or give a navigation mission...") },
             placeholder = { Text("e.g. did you see any keyboard") },
             minLines = 1,
             maxLines = 3,

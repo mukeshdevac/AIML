@@ -10,3 +10,11 @@ local.properties
 .DS_Store
 Thumbs.db
 app/src/main/assets/models/*.task
+llm_training/checkpoints/
+llm_training/checkpoints_eon/
+llm_training/out_merged/
+llm_training/out_eon_smollm2/
+llm_training/tflite_out/
+llm_training/tflite_eon/
+llm_training/*.task
+llm_training/*.tflite

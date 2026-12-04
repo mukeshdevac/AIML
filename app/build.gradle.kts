@@ -91,7 +91,7 @@ dependencies {
     implementation("com.google.mlkit:face-detection:16.1.7")
     implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation("com.google.mediapipe:tasks-vision:0.10.14")
-    implementation("com.google.mediapipe:tasks-genai:0.10.22")
+    implementation("com.google.mediapipe:tasks-genai:0.10.35")
 
     // External Downloaded Model Runtimes (PyTorch .pth/.pt/.ptl, OpenCV .xml, .onnx, .tflite)
     implementation("org.pytorch:pytorch_android:2.1.0")
